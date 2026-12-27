@@ -64,6 +64,13 @@ where the reason is `OPENCODE_CONFIG_CONTENT is not valid JSON` or
 `<openbridge_tool_call>` tool fallback still applies, so the model can call
 tools through the text prompt instead of the MCP bridge.
 
+## "could not list tool permission requests"
+
+OpenBridge asks `opencode serve` for pending tool permissions so that it can
+reject OpenCode's own tools. When it cannot read that list it stops the run
+rather than let a tool run unseen. Update OpenCode if the message says HTTP 404,
+and retry. `--verbose` shows each failed check.
+
 ## A provider is not connected or is disabled
 
 `openbridge --list --provider <id>` lists only that provider. If the ID is
