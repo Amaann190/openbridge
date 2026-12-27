@@ -599,6 +599,8 @@ client ──► ingress route ──► canonical request ──► backend ─
 - **`src/protocols/`** has one adapter per wire format: Anthropic Messages, OpenAI
   Chat, OpenAI Responses and Gemini. Each converts to and from one internal
   request and event shape, so a new format needs one adapter, not one per pair.
+  In non-streaming Responses output, adjacent text blocks share a message.
+  A reasoning summary or tool call ends that message so items stay in order.
 - **`src/backends/`** finds providers. HTTP backends are called directly. CLI
   backends (`claude-cli`, `codex`, `agy`) run the user's signed-in CLI as a model.
 - **`src/clients/`** sets each client's environment and arguments for one launch.
