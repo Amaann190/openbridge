@@ -46,6 +46,7 @@ import {
   selectInitialModel,
   selectSmallModel,
   splitModelRef,
+  splitModelVariant,
   stripUtf8Bom,
   syncAllCatalogs,
   syncProviderCatalog,
@@ -829,11 +830,13 @@ async function doList(flags, { env = process.env, homedir = resolveHomedir(env) 
   const favorites = readFavorites({ env, homedir });
   const catalog = buildModelCatalog(sync.models, {
     defaultRoute: initial,
+    providers: new Map(connected.map((p) => [p.id, p])),
     favorites,
     warn: (m) => process.stderr.write(`${m}\n`),
   });
   const providerModelCounts = new Map();
   for (const entry of catalog.entries) {
+    if (entry.variant) continue;
     providerModelCounts.set(entry.provider, (providerModelCounts.get(entry.provider) || 0) + 1);
   }
   const lines = [];
@@ -1281,7 +1284,7 @@ async function main() {
     const ref = normalized && normalized.startsWith('claude-code/') ? normalized.slice('claude-code/'.length) : normalized;
     const slash = ref ? ref.indexOf('/') : -1;
     if (slash > 0 && slash < ref.length - 1) {
-      rememberModelSelection({ provider: ref.slice(0, slash), modelId: ref.slice(slash + 1), env, homedir });
+      rememberModelSelection({ provider: ref.slice(0, slash), modelId: splitModelVariant(ref.slice(slash + 1)).modelId, env, homedir });
     }
   };
   rememberGatewayModel(savedClaudeModel);
@@ -1311,9 +1314,11 @@ async function main() {
         token: entry.token,
         tokenSource: entry.tokenSource,
         model: initial.modelId,
+        variant: initial.variant,
         modelSource: initial.source,
         haikuProvider: small.provider || initial.provider,
         haikuModel: small.modelId,
+        haikuVariant: small.variant,
         family: modelFamily(initial.modelId),
         contextTokens: modelContextLimit(sync.models, initial.provider, initial.modelId),
         anthropicNative: entry.nativeAnthropic === true,
@@ -1462,8 +1467,8 @@ async function main() {
       // OpenCode-managed providers run through the local `opencode serve` API;
       // that needs the discovered binary.
       opencodeBinary: install.binary,
-      defaultRoute: { provider: upstream.providerId, modelId: upstream.model },
-      haikuRoute: { provider: haikuProvider, modelId: upstream.haikuModel },
+      defaultRoute: { provider: upstream.providerId, modelId: upstream.model, variant: upstream.variant },
+      haikuRoute: { provider: haikuProvider, modelId: upstream.haikuModel, variant: upstream.haikuVariant },
       models: catalogModels,
       aliases: routes.aliases,
       logger: log,
@@ -1483,8 +1488,8 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const servedDefault = servedModelId(upstream.providerId, upstream.model);
-  const servedHaiku = servedModelId(haikuProvider, upstream.haikuModel);
+  const servedDefault = servedModelId(upstream.providerId, upstream.model) + (upstream.variant ? '#' + upstream.variant : '');
+  const servedHaiku = servedModelId(haikuProvider, upstream.haikuModel) + (upstream.haikuVariant ? '#' + upstream.haikuVariant : '');
   stepProxy.succeed(`127.0.0.1:${proxy.port} · /model: ${catalogModels.length} models`);
 
   const providerCounts = new Map();

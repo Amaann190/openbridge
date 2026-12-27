@@ -1321,7 +1321,7 @@ export async function resolveUpstream({ discovery, modelOverride, haikuOverride,
     discovery.liveCatalog && Array.isArray(discovery.liveCatalog.models)
       ? discovery.liveCatalog.models
           .filter((m) => m.provider === 'opencode')
-          .map((m) => ({ id: m.modelId, name: m.name, free: m.free, tools: m.tools !== false, live: true }))
+          .map((m) => ({ id: m.modelId, name: m.name, free: m.free, tools: m.tools !== false, variants: m.variants, live: true }))
       : [];
   let catalog = liveOpcModels.length ? liveOpcModels : modelIdsFromCache(discovery.modelsCache, { provider: 'opencode' });
 
@@ -1828,7 +1828,7 @@ function normalizeServiceCatalog({ modelsJson, providersJson, credentialsJson })
       contextSource: extractContextTokens(raw) === null ? 'unknown' : 'live-api',
       upstreamContextTokens: extractContextTokens(raw),
       outputTokens: extractOutputTokens(raw),
-      variants: raw.variants && typeof raw.variants === 'object' ? raw.variants : null,
+      variants: raw.variants && typeof raw.variants === 'object' && !Array.isArray(raw.variants) ? raw.variants : null,
     };
     const bucket = modelGroups.get(pid) || [];
     if (!bucket.some((m) => m.modelId === entry.modelId)) bucket.push(entry);
@@ -2197,6 +2197,7 @@ export async function syncProviderCatalog({ provider, discovery, timeoutMs = SYN
           configContext: configCtx,
           overrideConflict: hasOverrideConflict(configCtx, upstreamCtx),
           outputTokens: extractOutputTokens(meta),
+          variants: m.variants,
           live: true,
           source,
           baseUrl: m.baseUrl || provider.baseUrl || null,
@@ -2732,8 +2733,8 @@ function expandAlias(ref, aliases) {
   const entries = aliases || {};
   const key = Object.hasOwn(entries, name) ? name : name.toLowerCase();
   if (!Object.hasOwn(entries, key)) return { key: name, target: name };
-  const { provider, modelId } = entries[key];
-  return { key, target: `${provider}/${modelId}` };
+  const { provider, modelId, variant } = entries[key];
+  return { key, target: `${provider}/${modelId}${variant ? '#' + variant : ''}` };
 }
 
 function modelSelectionHint(models, providerIds) {
@@ -2743,6 +2744,12 @@ function modelSelectionHint(models, providerIds) {
     `Available providers: ${providers.join(', ') || '(none)'}. Models: ${examples.join(', ') || '(none)'}.`,
     'Check the spelling and --provider with `openbridge --list` or connect the provider with `opencode auth login`.',
   ].join('\n');
+}
+
+/** Split only a trailing variant, leaving provider and nested model paths intact. */
+export function splitModelVariant(ref) {
+  const match = /#([^#/]+)$/.exec(ref);
+  return match ? { modelId: ref.slice(0, match.index), variant: match[1] } : { modelId: ref };
 }
 
 export function selectInitialModel({
@@ -2762,22 +2769,23 @@ export function selectInitialModel({
     if (!raw) return null;
     const slash = raw.indexOf('/');
     const provider = slash > 0 ? raw.slice(0, slash) : null;
-    const modelId = slash > 0 ? raw.slice(slash + 1) : raw;
+    const { modelId, variant } = splitModelVariant(slash > 0 ? raw.slice(slash + 1) : raw);
     if (!modelId) return null;
+    const selection = variant ? { source, variant } : { source };
     if (provider) {
       if (!routableOf(provider)) return null;
-      if (serves(provider, modelId)) return { provider, modelId, source };
+      if (serves(provider, modelId)) return { provider, modelId, ...selection };
       // Served ids collapse a doubled provider segment (nvidia's raw
       // `nvidia/nemotron-...` becomes `claude-code/nvidia/nemotron-...`);
       // restore the exact raw upstream id when that model is in the catalog.
       const expanded = `${provider}/${modelId}`;
-      if (serves(provider, expanded)) return { provider, modelId: expanded, source };
+      if (serves(provider, expanded)) return { provider, modelId: expanded, ...selection };
       return null;
     }
     const owners = [...new Set(list.filter((m) => idOf(m) === modelId).map((m) => m.provider))].filter(routableOf);
     if (!owners.length) return null;
     owners.sort((a, b) => providerRank(a) - providerRank(b));
-    return { provider: owners[0], modelId, source };
+    return { provider: owners[0], modelId, ...selection };
   };
 
   if (modelOverride) {
@@ -2871,14 +2879,15 @@ export function resolveModelAliases({ aliases = null, config = {}, env = process
     let hit = aliasMap?.get(ref) || aliasMap?.get(norm) || aliasMap?.get(`claude-code/${norm}`) || null;
     if (hit && routable && !routable.has(hit.provider)) hit = null;
     if (!hit && chat) {
-      const s = norm.indexOf('/'), p = s > 0 ? norm.slice(0, s) : null, id = s > 0 ? norm.slice(s + 1) : norm;
+      const s = norm.indexOf('/'), p = s > 0 ? norm.slice(0, s) : null;
+      const { modelId: id, variant } = splitModelVariant(s > 0 ? norm.slice(s + 1) : norm);
       const f = p ? chat.find((m) => m.provider === p && ((m.modelId || m.id) === id || (m.modelId || m.id) === `${p}/${id}`)) : chat.filter((m) => (m.modelId || m.id) === id).sort((a, b) => providerRank(a.provider) - providerRank(b.provider))[0];
-      if (f) hit = { provider: f.provider, modelId: f.modelId || f.id };
+      if (f) hit = { provider: f.provider, modelId: f.modelId || f.id, ...(variant ? { variant } : {}) };
     } else if (!hit) hit = splitModelRef(ref, routable);
     if (!hit) throw new OpenBridgeError(`Alias "${key}" target "${ref}" not found in connected catalog.`, {
       code: 'INVALID_ALIAS_TARGET', hint: modelSelectionHint(chat || [], providerIds),
     });
-    resolved[key] = { provider: hit.provider, modelId: hit.modelId };
+    resolved[key] = { provider: hit.provider, modelId: hit.modelId, ...(hit.variant ? { variant: hit.variant } : {}) };
   }
   return resolved;
 }
@@ -3012,7 +3021,8 @@ export function normalizeFreePricing(meta = {}) {
  * are only a documented fallback for catalog entries that expose no pricing.
  */
 export function isFreeOpencodeModel(modelId, meta = {}) {
-  const id = String(modelId || '').toLowerCase();
+  const { modelId: base } = splitModelVariant(String(modelId || ''));
+  const id = base.toLowerCase();
   if (!id && !(meta && typeof meta === 'object')) return false;
   if (meta && meta.free === true) return true;
 
@@ -4569,6 +4579,7 @@ export async function serveChat({
   server,
   providerID = 'opencode',
   modelId,
+  variant,
   body,
   fetchImpl = fetch,
   timeoutMs = resolveServeTimeoutMs(),
@@ -5031,8 +5042,8 @@ export async function serveChat({
     }
 
     checkCancelled();
-    // Model.Ref is { id, providerID }.
-    const pinned = await call('POST', `/api/session/${sessionId}/model`, { model: { id: modelId, providerID } });
+    const model = { id: modelId, providerID, ...(variant ? { variant } : {}) };
+    const pinned = await call('POST', `/api/session/${sessionId}/model`, { model });
     if (!pinned.ok) {
       throw new OpenBridgeError(`opencode serve could not pin ${providerID}/${modelId} (HTTP ${pinned.status})`, {
         code: 'MODEL_PIN_FAILED',

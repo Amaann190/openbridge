@@ -382,6 +382,15 @@ Genuine free-tier quota refusals return a clear reset time and retry advice
 instead of a misleading 429. Streamed tool arguments are repaired before Claude
 Code's tool loop sees them.
 
+### Reasoning variants for `opencode serve` models
+
+Choose an advertised variant in `/model` or pass a quoted model ID such as
+`--model 'opencode/example#high'` when the model offers `high`. The base
+model stays in session history. The status line shows the active variant.
+Without an explicit variant, OpenBridge uses a matching effort name or
+chooses `none` for disabled thinking when available. Unsupported settings,
+including numeric thinking budgets, trigger a warning once per model.
+
 ### Structured tool bridge for `opencode serve` models
 
 `opencode serve` accepts a text prompt per session, but OpenCode exposes MCP
