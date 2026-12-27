@@ -1771,6 +1771,23 @@ function safeHeaderMap(...maps) {
   return out;
 }
 
+/**
+ * OpenCode v2.6.x serves /api/model variants as `[{ id, settings }]`; older
+ * captures and fixtures use a name-keyed map. Normalize both into the
+ * internal `{ [name]: settings }` map so the catalog, variant validation and
+ * effort mapping all see one shape. Anything else yields null.
+ */
+function normalizeModelVariants(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!Array.isArray(raw)) return raw;
+  const out = {};
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id) continue;
+    out[entry.id] = entry.settings && typeof entry.settings === 'object' ? entry.settings : {};
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function normalizeServiceCatalog({ modelsJson, providersJson, credentialsJson }) {
   const rawProviders = new Map();
   for (const p of unwrapServiceList(providersJson)) {
@@ -1828,7 +1845,7 @@ function normalizeServiceCatalog({ modelsJson, providersJson, credentialsJson })
       contextSource: extractContextTokens(raw) === null ? 'unknown' : 'live-api',
       upstreamContextTokens: extractContextTokens(raw),
       outputTokens: extractOutputTokens(raw),
-      variants: raw.variants && typeof raw.variants === 'object' && !Array.isArray(raw.variants) ? raw.variants : null,
+      variants: normalizeModelVariants(raw.variants),
     };
     const bucket = modelGroups.get(pid) || [];
     if (!bucket.some((m) => m.modelId === entry.modelId)) bucket.push(entry);
