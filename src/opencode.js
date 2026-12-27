@@ -24,6 +24,7 @@ import { resolveExecutablePath, spawnSafe, spawnSyncSafe } from './spawn.js';
 import { OPENCODE_BUILTIN_TOOL_PERMISSIONS, SERVE_BRIDGE_AGENT, SERVE_BRIDGE_SERVER_NAME, mergeServeBridgeConfigContent, parseServeToolArguments } from './serve-tool-bridge.js';
 import { VERSION as PACKAGE_VERSION } from './version.js';
 import { extractContextTokens, extractOutputTokens, hasOverrideConflict } from './context.js';
+import { redactUrl } from './redact.js';
 export { createModelContextResolver, resolveModelContextInfoFromModels } from './context-resolver.js';
 
 export const VERSION = PACKAGE_VERSION;
@@ -1180,7 +1181,7 @@ async function resolveProviderUpstream({ pid, discovery, auth, config, configMod
       }
     } else if (!scoped.length) {
       // Cache had nothing for this provider: try its live /models endpoint.
-      log(`no cached models for ${pid}; probing ${baseUrl}/models`);
+      log(`no cached models for ${pid}; probing ${redactUrl(baseUrl)}/models`);
       const live = await fetchZenModels({ baseUrl, token, authScheme: 'bearer', providerId: pid });
       if (live.ok && live.models.length) {
         catalog = live.models;
@@ -1276,7 +1277,7 @@ export async function resolveUpstream({ discovery, modelOverride, haikuOverride,
       '';
     if (!token) {
       throw new OpenBridgeError(
-        `OpenCode config selects custom provider "${custom.id}" (${custom.baseUrl}) but no API key was found.`,
+        `OpenCode config selects custom provider "${custom.id}" (${redactUrl(custom.baseUrl)}) but no API key was found.`,
         {
           hint:
             'Add an apiKey to that provider in opencode.json, run `opencode` and reconnect the provider, or pass --model with a Zen model id instead.',
@@ -1430,7 +1431,7 @@ export function formatDetection(discovery, upstream, models) {
   }
   lines.push('');
   if (upstream) {
-    lines.push(`Upstream: ${upstream.providerLabel} ${upstream.baseUrl}`);
+    lines.push(`Upstream: ${upstream.providerLabel} ${redactUrl(upstream.baseUrl)}`);
     lines.push(`Default model: ${upstream.model}${upstream.modelSource ? ` (${upstream.modelSource})` : ''}`);
     lines.push(`Haiku/background model: ${upstream.haikuModel}`);
     lines.push(`Routing: ${upstream.anthropicNative ? 'Anthropic-native passthrough (claude family)' : 'Anthropic -> OpenAI translation'}`);

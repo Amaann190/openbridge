@@ -50,6 +50,7 @@ and no API keys are copied or rewritten.
 | `src/spawn.js` | Cross-platform `spawn` helpers. Avoids `shell: true` with an args array (Node DEP0190 / command-injection hazard) and handles Windows `.cmd` shims through an explicit `cmd.exe /d /s /c` invocation. |
 | `src/ui.js` | Animated preflight, provider pills, summary panel, color-depth detection, `-p`/non-TTY degradation. |
 | `src/banner.js` | Startup wordmark and bridge-arch banner rendering, ANSI color/depth handling, and non-TTY, CI and narrow-terminal fallbacks. |
+| `src/redact.js` | Masks URL credentials and key-like tokens in logs, error responses and `openbridge doctor` output, and bounds upstream error text. |
 | `src/version.js` | Reads the package version once, for the CLI and UI. |
 
 ## Startup sequence
@@ -491,7 +492,8 @@ suggesting Go unless the workspace is entitled.
   disable all ANSI output.
 - Once the interactive TUI owns the terminal, the proxy is put in quiet mode so
   no background log line can corrupt the screen.
-- `--verbose` writes routing and translation logs to stderr, never stdout.
+- `--verbose` writes routing and translation logs to stderr, never stdout. Log
+  lines are redacted by `src/redact.js` first.
 - `-p`/non-TTY mode prints a one-time authentication hint instead of animation.
 
 ## Child-process safety

@@ -28,6 +28,7 @@ import {
   userAgent,
 } from './opencode.js';
 import { createServeToolBridge } from './serve-tool-bridge.js';
+import { redactErrorText, redactSecrets, redactUrl } from './redact.js';
 import { isContextGuardEnabled, parseScopedPath, resolveContextReserve } from './context.js';
 import { resolveModelContextInfoFromModels } from './context-resolver.js';
 import { createContextTracker } from './context-tracker.js';
@@ -1683,7 +1684,7 @@ export async function bridgeOpenaiStreamToAnthropic(readable, writeEvent, log = 
     try {
       chunk = JSON.parse(raw);
     } catch {
-      log(`[openbridge] skipping unparseable upstream SSE chunk: ${raw.slice(0, 120)}`);
+      log(`[openbridge] skipping unparseable upstream SSE chunk: ${redactErrorText(raw, 120)}`);
       return;
     }
     if (chunk.error) throw new Error(chunk.error.message || 'upstream stream error');
@@ -1962,7 +1963,7 @@ async function relayAnthropicNative({ body, targetModel, baseUrl, token, req, re
       ok: false,
       status: 502,
       type: 'api_error',
-      message: `OpenBridge could not reach upstream (${baseUrl}): ${err.message}`,
+      message: `OpenBridge could not reach upstream (${redactUrl(baseUrl)}): ${err.message}`,
       authFailure: false,
     };
   }
@@ -1985,7 +1986,7 @@ async function relayAnthropicNative({ body, targetModel, baseUrl, token, req, re
       ok: false,
       status: up.status,
       type: statusToErrorType(up.status),
-      message: withFreeTierHint(message, text),
+      message: withFreeTierHint(redactErrorText(message), text),
       headers: Object.keys(nativeHeaders).length ? nativeHeaders : undefined,
       authFailure: (up.status === 401 || up.status === 403) && !quotaRefusal,
     };
@@ -2126,7 +2127,7 @@ function sendAnthropicError(res, status, type, message, extraHeaders = null) {
     return;
   }
   res.writeHead(status, extraHeaders ? { ...JSON_HDR, ...extraHeaders } : JSON_HDR);
-  res.end(JSON.stringify({ type: 'error', error: { type, message } }));
+  res.end(JSON.stringify({ type: 'error', error: { type, message: redactSecrets(message) } }));
 }
 
 /**
@@ -3326,7 +3327,7 @@ async function attemptRoute({
       ok: false,
       status: 502,
       type: 'api_error',
-      message: `OpenBridge could not reach ${route.provider} (${baseUrl}): ${err.message}`,
+      message: `OpenBridge could not reach ${route.provider} (${redactUrl(baseUrl)}): ${err.message}`,
       authFailure: false,
     };
   }
@@ -3347,12 +3348,12 @@ async function attemptRoute({
     if (retryAfter && (up.status === 429 || quotaRefusal)) quotaHeaders['retry-after'] = retryAfter;
     if (quotaRefusal) quotaHeaders['x-should-retry'] = 'false';
     const effectiveStatus = quotaRefusal && up.status !== 429 ? 429 : up.status;
-    log(`[openbridge] ${route.provider} upstream ${up.status}: ${message}`);
+    log(`[openbridge] ${route.provider} upstream ${up.status}: ${redactErrorText(message)}`);
     return {
       ok: false,
       status: effectiveStatus,
       type: effectiveStatus === 429 ? 'rate_limit_error' : statusToErrorType(up.status),
-      message: withFreeTierHint(message, text),
+      message: withFreeTierHint(redactErrorText(message), text),
       headers: Object.keys(quotaHeaders).length ? quotaHeaders : undefined,
       authFailure: isCredentialRejected(up.status) && !quotaRefusal,
     };
@@ -4037,7 +4038,8 @@ async function handleServeLane({ res, body, route, provider, opts, log, requeste
       type: err && err.errorType,
       message: err && err.message,
     });
-    const emitCommittedError = async (outcome) => {
+    const emitCommittedError = async (rawOutcome) => {
+      const outcome = { ...rawOutcome, message: redactSecrets(rawOutcome.message) };
       if (!res.headersSent) return outcome;
       // Even a keepalive commits the headers. Both serve deadlines must
       // signal a non-retryable error in the stream itself from here on.
@@ -4142,7 +4144,7 @@ async function handleServeLane({ res, body, route, provider, opts, log, requeste
       );
     const status = authFailure ? errorStatus : modelMissing ? errorStatus || 404 : 502;
     const type = authFailure ? 'authentication_error' : modelMissing ? 'not_found_error' : 'api_error';
-    const detail = err && err.message ? err.message : 'unknown error';
+    const detail = err && err.message ? redactErrorText(err.message) : 'unknown error';
     const typeDetail =
       err && err.errorType && !detail.includes(err.errorType) ? ` (${err.errorType})` : '';
     const label = isServeDeadError(err) ? 'local opencode serve failed' : 'OpenCode run failed';
@@ -4363,7 +4365,8 @@ async function writeLaneResponse({ res, up, requestBody, resolveModel, writeEven
 
   // A committed SSE response can finish with an error. Do not let its HTTP
   // 200 count as a successful attempt or persist the selected model.
-  const failStream = async (message, started = false) => {
+  const failStream = async (rawMessage, started = false) => {
+    const message = redactErrorText(rawMessage);
     if (!res.headersSent) res.writeHead(200, SSE_HDR);
     if (started) {
       writeEvent('error', { type: 'error', error: { type: 'api_error', message } });
@@ -4430,7 +4433,7 @@ async function writeLaneResponse({ res, up, requestBody, resolveModel, writeEven
     raw = await up.text();
   } catch (err) {
     if (aborted()) return { aborted: true, truncated: false };
-    sendAnthropicError(res, 502, 'api_error', `Upstream stream error: ${err.message}`);
+    sendAnthropicError(res, 502, 'api_error', redactErrorText(`Upstream stream error: ${err.message}`));
     return { truncated: false };
   }
   if (aborted()) return { aborted: true, truncated: false };
@@ -4438,7 +4441,7 @@ async function writeLaneResponse({ res, up, requestBody, resolveModel, writeEven
   try {
     json = isSse ? collectSseToOpenai(raw) : safeParseJson(raw);
   } catch (err) {
-    sendAnthropicError(res, 502, 'api_error', `Upstream stream error: ${err.message}`);
+    sendAnthropicError(res, 502, 'api_error', redactErrorText(`Upstream stream error: ${err.message}`));
     return { truncated: false };
   }
   if (json && sanitizeThink) json = sanitizeOpenaiLike(json);
@@ -5008,8 +5011,9 @@ export function startProxy(opts) {
     authScheme = 'bearer',
     providerLabel = 'upstream',
   } = opts || {};
-  const log = logger || (() => {});
-  const writeWarn = warn || (() => {});
+  // Redact in one place: messages quote upstream errors, URLs and serve stderr.
+  const log = logger ? (message) => logger(redactSecrets(message)) : () => {};
+  const writeWarn = warn ? (message) => warn(redactSecrets(message)) : () => {};
 
   // Provider registry: either an explicit Map/array of provider connections or
   // the legacy single-upstream opts (baseUrl/token/model).
