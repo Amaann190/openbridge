@@ -6,7 +6,7 @@
   <img src="https://raw.githubusercontent.com/d-kavinraja/openbridge/main/assets/logo-dark.svg" alt="openbridge — Zero-Config Multi-Provider Gateway for Claude Code" width="560">
 </picture>
 
-**Your OpenCode models. Inside Claude Code.**
+**Every coding client. Your connected models.**
 
 Zero config. Zero runtime dependencies. Zero keys to paste.
 
@@ -22,10 +22,12 @@ Zero config. Zero runtime dependencies. Zero keys to paste.
 
 ---
 
-OpenBridge starts a small local proxy, points Claude Code at it, and tears it down
-when Claude Code exits. Every provider you already connected in **OpenCode** —
+OpenBridge starts a small local proxy, points your client at it, and tears it down
+when the client exits. Every provider you already connected in **OpenCode** —
 including the free OpenCode Zen tier — shows up in `/model`, and each session
-remembers its own pick.
+remembers its own pick. Claude Code is the default client; `--source` pairs any
+supported client with any signed-in CLI, API key, or local server instead (see
+[Use any client with any signed-in CLI](#use-any-client-with-any-signed-in-cli)).
 
 There is no account, no key to paste, no second config file, and no daemon left
 behind. It reads the setup you already have.
@@ -42,9 +44,25 @@ behind. It reads the setup you already have.
 
 <br>
 
+## Contents
+
+[Quick start](#quick-start) ·
+[What it gives you](#what-it-gives-you) ·
+[Usage](#usage) ·
+[CLI](#cli) ·
+[How it works](#how-it-works) ·
+[Use any client with any signed-in CLI](#use-any-client-with-any-signed-in-cli) ·
+[Environment variables](#environment-variables) ·
+[Local API](#local-api) ·
+[Design constraints](#design-constraints) ·
+[Troubleshooting](#troubleshooting) ·
+[Development](#development) ·
+[Contributors](#contributors) ·
+[License](#license)
+
 ## Quick start
 
-Requires **Node.js 20+** (22.5+ recommended for offline `opencode.db` SQLite credential discovery), an OpenCode CLI that is signed in, and the Claude Code CLI.
+Requires **Node.js 20+** (22.5+ recommended for offline `opencode.db` SQLite credential discovery), an OpenCode CLI that is signed in, and the client CLI you launch (Claude Code by default).
 
 ```bash
 # 1. one-time: connect at least one provider
@@ -124,6 +142,9 @@ through a provider env var such as `OPENROUTER_API_KEY`.
 | **Silent failover** | A 401/403 invalidates the affected credential- or model-scoped route for a short TTL (60 seconds by default); the proxy reroutes to a working route, and a successful response or TTL expiry clears the invalidation and heals the session pin. |
 | **Truncation recovery** | A foreground stream that dies mid-answer retries through a local `opencode serve` session. OpenCode-managed providers (`opencode`, `console-*`, entitled `opencode-go`) always run through that local runtime. |
 | **Serve-lane continuity & tools** | OpenCode-managed models receive the full multi-turn transcript, system instructions, and Claude Code tool definitions, and return native tool calls. Long prompts keep the newest user turn and reminders, and stalled runs fail cleanly with a non-retryable error instead of hanging. |
+| **Any client × any source** | Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, or `serve` mode paired with OpenCode models, signed-in CLIs, API keys, or local servers via `--source`. See [Use any client with any signed-in CLI](#use-any-client-with-any-signed-in-cli). |
+| **Reasoning variants** | Advertised serve-lane variants (for example `#high`) are listed in `/model` and pinned separately from the base model id; effort settings map to a matching variant or warn once per model. See [Reasoning variants](#reasoning-variants-for-opencode-serve-models). |
+| **Safe to share** | Logs, error responses, and `openbridge doctor` output redact URL credentials and key-like tokens, and bound upstream error text — pasted diagnostics stay safe to share. |
 | **Local by construction** | Binds `127.0.0.1` on an OS-assigned port and lives only as long as the child process. |
 
 ## Usage
@@ -337,7 +358,7 @@ reported; warnings still exit zero.
 </p>
 
 <p align="center">
-  <img src="assets/architecture-flow.gif" alt="Animated OpenBridge request path — a request leaves the Claude Code CLI, enters the local proxy, moves through live catalog sync, translation, routing and SSE streaming, and lands on an OpenCode-managed serve session or a connected provider" width="860">
+  <img src="assets/architecture-flow.gif" alt="Animated OpenBridge request path — a request leaves the client CLI, enters the local proxy, moves through live catalog sync, translation, routing and SSE streaming, and lands on an OpenCode-managed serve session or a connected provider" width="860">
 </p>
 
 The traffic is one loop: Claude Code believes it is talking to Anthropic, the
@@ -369,10 +390,10 @@ flowchart LR
    0-model and unentitled providers (for example `opencode-go` without a Go
    workspace) are hidden; live names replace stale cache names. Offline, it
    falls back to `opencode models`, provider `/models` and cache with a warning.
-3. Starts a local proxy on `127.0.0.1:<random port>` that translates Claude
-   Code's Anthropic traffic to each provider's wire protocol.
-4. Launches `claude` with `ANTHROPIC_BASE_URL` pointing at that proxy, then
-   cleans everything up on exit.
+3. Starts a local proxy on `127.0.0.1:<random port>` that translates the
+   client's Anthropic traffic to each provider's wire protocol.
+4. Launches the client (Claude Code by default) with its base URL pointing at
+   that proxy, then cleans everything up on exit.
 
 The foreground request streams live. Background and alias calls are buffered, so
 a provider hiccup can never inject a partial sentence into the TUI. All
@@ -749,15 +770,19 @@ src/context-tracker.js   in-memory per-tab context usage tracker
 src/serve-tool-bridge.js MCP tool bridge for opencode serve models
 src/spawn.js             safe cross-platform spawning
 src/banner.js            startup wordmark/arch banner and ANSI fallbacks
+src/redact.js            credential masking for logs, errors and doctor output
+src/version.js           single package-version read
 test/*.test.js           dependency-free node:test suites
-docs/                    installation, architecture, troubleshooting
+docs/                    installation, architecture, troubleshooting, verification
 website/                 GitHub Pages site (React + Vite + Tailwind)
 ```
 
 Only `bin/`, `src/`, `README.md`, `LICENSE`, and `package.json` ship in the
 tarball attached to GitHub Releases. The release workflow creates the GitHub
 Release with that tarball; npm registry publishing is currently disabled. See
-[CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+[CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR, and
+[docs/verification.md](docs/verification.md) for the current verification
+snapshot (suite counts, pack contents, and functional coverage).
 
 ## Contributors
 

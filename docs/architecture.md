@@ -179,6 +179,9 @@ For each request the proxy decides between:
    (on the prompt-tag fallback) client tool definitions, auto-rejects unexpected
    OpenCode built-in tool permissions, and polls the terminal `idle` state.
    The proxy pins the base model and sends the selected variant separately.
+   Live `/api/model` variant arrays (`[{ id, settings }]`) and legacy
+   name-keyed maps are normalized into one internal variant map at catalog
+   ingestion, so downstream routing sees a single shape.
    An explicit `#variant` takes priority over a matching effort level.
    The proxy logs a warning once per provider and model for settings it
    cannot apply. Only foreground requests can trigger a terminal warning,
