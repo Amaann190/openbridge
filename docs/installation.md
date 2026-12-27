@@ -7,6 +7,8 @@ upgrade it, and remove it cleanly. All of them need the same prerequisites:
 - **OpenCode CLI, signed in** (`opencode auth login` — at least one provider)
 - **Claude Code CLI** (`claude --version`)
 
+These prerequisites cover the default `openbridge claude` route. For the universal route, `openbridge --source ... <client>` can use a signed-in CLI or an API-key/local-server source instead of OpenCode; see [Use any client with any signed-in CLI](../README.md#use-any-client-with-any-signed-in-cli).
+
 | Method | Best for | Installs anything? |
 | --- | --- | --- |
 | `npx` | Trying it out, one-off runs | No — downloads to npm's cache |

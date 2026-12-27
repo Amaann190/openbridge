@@ -299,6 +299,11 @@ Claude Code.
 | `-m, --model <id>` | Model to start with (`opencode/big-pickle`, `claude-code/…`, or a bare id) |
 | `-p, --provider <name>` | Provider for the initial default, or the only provider shown with `--list` (for example, `openrouter`, `google`, or `nvidia`) |
 | `--haiku-model <id>` | Model for Claude Code's lightweight/background calls |
+| `--source <list>` | Use comma-separated sources instead of default discovery: `claude-cli`, `codex`, `agy`, `gemini`, `env`, `opencode` |
+| `--effort <level>` | Reasoning effort for the session: `low`, `medium`, `high`, `xhigh`, or `max` |
+| `--permission-mode <mode>` | Permission mode for non-Claude/native-unavailable lanes: `auto-safe` (default), `acceptEdits`, `default`/`manual`, `plan`, `auto`, `dontAsk`, or `bypassPermissions` |
+| `--allow-tool <rule>` | Add a Claude Code permission allow rule for non-Claude lanes (repeatable) |
+| `--port <n>` | Fixed loopback port for `serve` (otherwise an OS-assigned port) |
 | `--list` | List chat-capable models, then exit |
 | `--favorites` | With `--list`, show only favorite/pinned models (exits non-zero when none match) |
 | `--refresh` | Force-refresh the live OpenCode catalog (and `opencode models --refresh` when offline fallback is used) |
@@ -437,8 +442,10 @@ openbridge --source claude-cli,agy serve --port 4141        # gateway for editor
 ```
 
 Clients: `claude`, `codex`, `agy`, `opencode`, `gemini`, `aider`, or `serve`.
-Sources: `claude-cli`, `codex`, `agy`, `gemini`, `env` (API keys, Ollama, LM
-Studio), and `opencode`. Arguments after the client name are passed to it.
+Sources: `claude-cli`, `codex`, `agy`, `gemini`, `env` (standard API-key
+providers plus local Ollama/LM Studio), and `opencode` (OpenCode's built-in/free
+models, connected BYOK providers, and custom/local endpoints). Arguments after
+the client name are passed to it.
 
 How the `claude-cli`, `codex` and `agy` sources behave:
 
@@ -499,7 +506,7 @@ node scripts/live-matrix.mjs claude,agy codex    # only these clients and source
 | `OPENBRIDGE_CONTEXT_OWN_WINDOW=1` | Use the launch model's own live context window for unpinned launches instead of the provider usable-floor heuristic; per-model switching warnings still apply. When the safe default is narrower than the model's own window, startup prints a tip with `openbridge -m <provider>/<model> claude` and this opt-in |
 | `OPENBRIDGE_DISABLE_STATUSLINE=1` | Do not install OpenBridge's live context `statusLine` in the per-launch isolated Claude settings |
 | `OPENBRIDGE_STATUSLINE_OVERRIDE=1` | Opt in to replacing an existing custom `statusLine` from user settings or project `.claude/settings.json` / `.claude/settings.local.json` with OpenBridge's live context statusLine (default: preserve the existing statusLine and print a notice naming its scope) |
-| `OPENBRIDGE_PERMISSION_MODE` | Launch permission mode for non-Claude/native-unavailable lanes (default: `auto-safe` — `acceptEdits` plus the bundled PreToolUse policy hook); explicit opt-in accepts `auto-safe`, `acceptEdits`, `default`/`manual`, `plan`, `auto`, or `bypassPermissions` (`default` maps to Claude's `manual`; `bypassPermissions` skips all Claude Code permission checks and is never enabled silently) |
+| `OPENBRIDGE_PERMISSION_MODE` | Launch permission mode for non-Claude/native-unavailable lanes (default: `auto-safe` — `acceptEdits` plus the bundled PreToolUse policy hook); explicit opt-in accepts `auto-safe`, `acceptEdits`, `default`/`manual`, `plan`, `auto`, `dontAsk`, or `bypassPermissions` (`default` maps to Claude's `manual`; `bypassPermissions` skips all Claude Code permission checks and is never enabled silently) |
 | `OPENBRIDGE_ALLOWED_TOOLS` | Extra Claude Code permission allow rules for non-Claude lanes (comma/newline-separated or JSON array; merged with repeatable `--allow-tool` flags) |
 | `OPENBRIDGE_TRANSLATION=always-openai` | Force OpenAI translation for Claude-family ids |
 | `OPENBRIDGE_USER_AGENT` | Override the `User-Agent` header sent to upstream endpoints (default `openbridge/<version>`) |
@@ -518,6 +525,7 @@ node scripts/live-matrix.mjs claude,agy codex    # only these clients and source
 | `OPENBRIDGE_NO_UI=1`, `NO_COLOR` | Disable the animated preflight / ANSI colors |
 | `OPENBRIDGE_COLOR_DEPTH` | Force ANSI color depth: `4` (16-color), `8` (256-color), or `24` (TrueColor); aliases `16`, `256`, `truecolor`; ignored when `NO_COLOR` is set |
 | `CLAUDE_PATH` | Explicit path to the `claude` executable |
+| `CODEX_PATH` / `AGY_PATH` / `GEMINI_PATH` / `AIDER_PATH` | Explicit executable paths for the corresponding universal client harnesses |
 
 Relative paths in `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, and
 `XDG_STATE_HOME` resolve against the home directory; the explicit OpenCode path

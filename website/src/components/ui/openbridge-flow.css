@@ -1,0 +1,48 @@
+/* #how-it-works: static launch-route cards using the page's .ob-spec / .ob-card anatomy. */
+.ob-route-section{display:grid;gap:clamp(22px,3vw,36px);padding:clamp(56px,8vw,110px) 0;border-top:1px solid var(--ob-line);text-rendering:geometricPrecision}
+.ob-route-section svg{shape-rendering:geometricPrecision}
+.ob-route-head{display:grid;gap:8px;max-width:74ch}
+.ob-route-head .ob-h2{margin:0}
+.ob-route-sub{max-width:68ch;margin:0;color:#334155}
+.ob-route-sub code{font-family:var(--ob-mono);font-size:13px;color:var(--ob-ink);background:rgba(34,54,217,.08);border:1px solid rgba(34,54,217,.16);border-radius:5px;padding:.06em .32em}
+.ob-route-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,1.8vw,20px);align-items:stretch;grid-auto-rows:1fr}
+.ob-route-shell{min-width:0;width:100%;height:100%;animation:ob-route-in .55s var(--ob-ease) both;animation-delay:calc(var(--i,0)*70ms)}
+.ob-route-card{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:12px;min-width:0;height:100%;padding:18px;border-radius:16px;background:#fff;color:var(--ob-ink);justify-content:flex-start}
+.ob-flow-logo{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;background:#fff;border:1.5px solid var(--ob-line);color:var(--ob-cobalt);overflow:hidden}
+.ob-flow-logo img{display:block;max-width:100%;max-height:100%}
+.ob-route-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.ob-route-endpoint{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.ob-route-logos{display:inline-flex;align-items:center;gap:4px}
+.ob-route-name{font-family:var(--ob-sans);font-size:13px;font-weight:600;line-height:1.25;color:var(--ob-ink);overflow-wrap:anywhere}
+.ob-route-arrow{color:var(--ob-cobalt);font-size:17px;font-weight:700;line-height:1}
+.ob-route-badge{margin-left:auto;flex:none;padding:3px 8px;border-radius:999px;font-family:var(--ob-mono);font-size:12px;font-weight:600;letter-spacing:.02em}
+.ob-route-badge.is-default{background:#eef2ff;color:var(--ob-cobalt);border:1px solid rgba(34,54,217,.22)}
+.ob-route-badge.is-live{background:#dff8ef;color:#065f46;border:1px solid rgba(16,185,129,.24)}
+.ob-route-desc{margin:0;font-family:var(--ob-sans);font-size:13px;line-height:1.5;color:#475569}
+.ob-route-cmd{display:flex;align-items:center;gap:10px;min-width:0;margin-top:auto;padding:10px 11px;border-radius:12px;background:#000;color:#fff}
+.ob-route-cmd-code{display:block;flex:1;min-width:0;font-family:var(--ob-mono);font-size:12.5px;line-height:1.55;color:#fff;overflow-wrap:anywhere}
+.ob-route-tok.is-bin{color:#4ade80;font-weight:700}
+.ob-route-tok.is-flag{color:#38bdf8}
+.ob-route-tok.is-model{color:#fde047}
+.ob-route-tok.is-arg{color:#fff}
+.ob-route-copy{flex:none;min-height:30px;padding:3px 10px;border-radius:999px;background:#fff;color:#000;font-family:var(--ob-mono);font-size:12px;font-weight:600;cursor:pointer;transition:transform .18s var(--ob-ease),background-color .18s}
+.ob-route-copy:hover{background:#eef2ff}
+.ob-route-copy:active{transform:translateY(1px)}
+.ob-route-copy:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+@keyframes ob-route-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+@media (max-width:900px){
+  .ob-route-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:479px){
+  .ob-route-card{padding:14px}
+  .ob-route-top{gap:6px}
+  .ob-route-name{font-size:12px}
+  .ob-route-cmd{flex-wrap:wrap}
+  .ob-route-copy{width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .ob-route-shell{animation:none;opacity:1;transform:none}
+  .ob-route-copy{transition:none}
+}

@@ -3,6 +3,8 @@
 import * as React from "react"
 import logoWhiteUrl from "../../../assets/logo-white.svg"
 import "./openbridge-landing.css"
+import "./openbridge-flow.css"
+import OpenBridgeFlow from "./openbridge-flow"
 
 /* OpenBridge landing page.
    The hero is a cobalt field of live toggle switches, edge to edge. The word OPENBRIDGE is spelled
@@ -792,7 +794,10 @@ const CLI_ROWS: [string, string][] = [
   ["openbridge claude", "Launch Claude Code through the local OpenBridge gateway"],
   ["openbridge --list", "List all discovered OpenCode providers and models"],
   ["openbridge --model <id> claude", "Start a session with an explicit model"],
+  ["openbridge --source claude-cli -m claude-cli/sonnet codex", "Use a signed-in CLI as the model inside another harness"],
+  ["openbridge --source env serve --port 4141", "Run the gateway for editors and custom clients"],
   ["openbridge claude --resume", "Resume a session and restore its isolated /model pick"],
+  ["openbridge doctor --json", "Inspect machine-readable diagnostics"],
   ["openbridge --verbose claude", "Stream routing/translation logs to stderr without touching the TUI"],
   ["openbridge --version", "Print the installed OpenBridge version"],
 ]
@@ -801,6 +806,9 @@ const INSTALL_ROWS: [string, string][] = [
   ["Try without installing (npx)", "npx github:d-kavinraja/openbridge claude"],
   ["Install globally", "npm install -g github:d-kavinraja/openbridge"],
   ["Local clone & link", "git clone https://github.com/d-kavinraja/openbridge.git && cd openbridge && npm install && npm link --force"],
+  ["Sign in to OpenCode (required)", "opencode auth login"],
+  ["Check prerequisites", "openbridge doctor --probe"],
+  ["Pin a favorite model", "openbridge favorites add google/gemini-2.5-flash"],
   ["Update (global or npx)", "npm install -g github:d-kavinraja/openbridge"],
   ["Uninstall (global)", "npm uninstall -g openbridge"],
   ["Uninstall (local clone)", "npm unlink -g openbridge"],
@@ -809,7 +817,7 @@ const INSTALL_ROWS: [string, string][] = [
 const FAQ: { q: string; a: React.ReactNode }[] = [
   {
     q: "How do I run OpenCode models in Claude Code directly (including free models)?",
-    a: <>Install Node.js 20+, the OpenCode CLI, and Claude Code. Run <code>opencode auth login</code>, then <code>npx github:d-kavinraja/openbridge claude</code>. Models from every connected provider — including the free OpenCode Zen tier — appear in <code>/model</code>.</>,
+    a: <>Install Node.js 20+, the OpenCode CLI, and Claude Code. Run <code>opencode auth login</code>, then <code>npx github:d-kavinraja/openbridge claude</code>. Models from every connected provider, including the free OpenCode Zen tier, appear in <code>/model</code>.</>,
   },
   {
     q: "Is OpenBridge an OpenCode bridge, a Claude Code proxy, or a local gateway?",
@@ -1037,7 +1045,7 @@ export default function OpenBridgeLanding({
           </a>
           <nav className="ob-nav ob-in" aria-label="Sections" data-quiet style={{ "--d": "0.05s" } as React.CSSProperties}>
             <a href="#capabilities">Capabilities</a>
-            <a href="#bridge">How it works</a>
+            <a href="#how-it-works">How it works</a>
             <a href="#cli">CLI</a>
             <a href="#install">Install</a>
             <a href={repo} target="_blank" rel="noreferrer">
@@ -1049,20 +1057,21 @@ export default function OpenBridgeLanding({
           <h1 className="ob-h1" data-quiet>
             <span className="ob-vh">{name}, </span>
             <span className="ob-line ob-in" style={{ "--d": "0.1s" } as React.CSSProperties}>
-              Your OpenCode models.
+              Same harness.
             </span>
             <span className="ob-line ob-in" style={{ "--d": "0.2s" } as React.CSSProperties}>
-              Inside Claude Code.
+              Every CLI tool.
             </span>
           </h1>
           <div className="ob-side" data-quiet>
             <p className="ob-lede ob-in" style={{ "--d": "0.15s" } as React.CSSProperties}>
-              Run OpenCode models in Claude Code directly (including free models) and connected providers. OpenBridge is a free, open-source local gateway that starts a short-lived proxy, points Claude Code.
+              Run Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Aider, or serve mode on OpenCode models, signed-in CLIs, API keys, or local servers.
             </p>
             <div className="ob-hero-actions ob-in" style={{ "--d": "0.2s" } as React.CSSProperties}>
-              <a className="ob-cta" href="#install">
-                Get started
+              <a className="ob-cta" href="#how-it-works">
+                Explore launch routes
               </a>
+              <a className="ob-ghost" href="#install">Get started</a>
               <a className="ob-ghost" href={repo} target="_blank" rel="noreferrer">
                 View on GitHub
               </a>
@@ -1075,32 +1084,37 @@ export default function OpenBridgeLanding({
         <section className="ob-work" id="capabilities" aria-label="Capabilities">
           <article className="ob-project" data-ob-reveal>
             <div className="ob-ptext">
-              <p className="ob-meta ob-kicker">01 · Architecture · Local Gateway</p>
+              <p className="ob-meta ob-kicker">Architecture · Local Gateway</p>
               <h2 className="ob-h2">A local bridge that answers in one command.</h2>
-              <p className="ob-body">Claude Code talks to an ephemeral 127.0.0.1 proxy; the proxy translates, routes and streams to the providers OpenCode already knows. Run it.</p>
+              <p className="ob-body">Every supported CLI talks to an ephemeral 127.0.0.1 proxy; the proxy translates, routes and streams to the models OpenCode already knows. Run it.</p>
+              <a className="ob-ghost" href="#how-it-works">See the launch routes ↓</a>
             </div>
             <GatewaySpecimen />
           </article>
 
           <article className="ob-project is-flip" data-ob-reveal>
             <div className="ob-ptext">
-              <p className="ob-meta ob-kicker">02 · Routing · Per-Session Isolation</p>
+              <p className="ob-meta ob-kicker">Routing · Per-Session Isolation</p>
               <h2 className="ob-h2">Every terminal session keeps its own model.</h2>
               <p className="ob-body">Switch models in Session A and Session B independently: each pick is pinned per Claude Code session id, so neither overwrites the other. Try both.</p>
+              <a className="ob-ghost" href="#how-it-works">See the launch routes ↓</a>
             </div>
             <SessionsSpecimen />
           </article>
 
           <article className="ob-project" data-ob-reveal>
             <div className="ob-ptext">
-              <p className="ob-meta ob-kicker">03 · Resilience · Silent Failover</p>
+              <p className="ob-meta ob-kicker">Resilience · Silent Failover</p>
               <h2 className="ob-h2">Expired keys fail over without breaking the TUI.</h2>
               <p className="ob-body">A 401 or 403 marks that provider invalid for the process, reroutes the request, and heals the stale pin. Background calls buffer (free lane, then opencode serve), so stderr never corrupts the TUI.</p>
+              <a className="ob-ghost" href="#how-it-works">See the launch routes ↓</a>
             </div>
             <FailoverSpecimen />
           </article>
 
         </section>
+
+        <OpenBridgeFlow />
 
         <section className="ob-compare" id="compare" aria-labelledby="ob-compare-h" data-ob-reveal>
           <h2 className="ob-h2 ob-process-h" id="ob-compare-h">OpenBridge vs. a static Claude Code proxy</h2>
@@ -1176,15 +1190,12 @@ export default function OpenBridgeLanding({
                   </span>
                 </div>
               ))}
-              <p className="ob-callout ob-meta">
-                Flags before <code>claude</code> configure OpenBridge; everything after <code>claude</code> passes directly to Claude Code. <code>-p</code> means <code>--provider</code> before it and print mode after it.
-              </p>
             </article>
 
             <article className="ob-panel" data-ob-reveal>
               <header className="ob-panel-head">
                 <h3 className="ob-panel-title">Installation &amp; Lifecycle</h3>
-                <p className="ob-meta">Run instantly via GitHub or manage a local install</p>
+                <p className="ob-meta">Run via GitHub or manage a local install</p>
               </header>
               {INSTALL_ROWS.map(([label, cmd]) => (
                 <div className="ob-prow" key={label}>
@@ -1195,6 +1206,7 @@ export default function OpenBridgeLanding({
                   </span>
                 </div>
               ))}
+
             </article>
           </div>
 

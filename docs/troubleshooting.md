@@ -490,4 +490,4 @@ and configuration are untouched.
 | `<name> CLI does not support the options that keep its own tools off` | Update that CLI. OpenBridge will not run it without them. |
 | `prompt is too long` | Compact or start a new chat. AGY as the client cannot be told the model's limit, so it does not compact by itself. |
 | AGY prints `no output produced` in `--print` mode | The model asked to run a command and AGY cannot ask you in that mode. Use it interactively, or allow the command in AGY's settings. |
-| `<name> CLI not found on PATH` | Install it, or set `CLAUDE_PATH`, `CODEX_PATH`, `AGY_PATH` or `OPENCODE_PATH`. |
+| `<name> CLI not found on PATH` | Install it, or set the matching path variable: `CLAUDE_PATH`, `CODEX_PATH`, `AGY_PATH`, `GEMINI_PATH`, `AIDER_PATH`, or `OPENCODE_PATH`. |
