@@ -442,8 +442,9 @@ not reachable from other machines. If Claude Code cannot reach it:
 Use `openbridge doctor` for a non-launching check of Node.js, OpenCode, Claude
 CLI, connected providers/credentials, state/cache health, and local proxy bind
 ability. Add `--json` for scripts or `--probe` to optionally test provider
-catalogs. Secrets and environment values are redacted; failures (not warnings)
-exit non-zero.
+catalogs. Secrets and environment values are redacted, including URL userinfo,
+query values, fragments and key-like path segments; an override that is not a
+valid URL is shown as `[invalid URL]`. Failures (not warnings) exit non-zero.
 
 ```bash
 openbridge doctor

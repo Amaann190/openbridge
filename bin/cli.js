@@ -57,6 +57,7 @@ import { discoverUniversalBackends } from '../src/backends/index.js';
 import { resolveClientAdapter, runClientHarness } from '../src/clients/index.js';
 import { generateTabToken, isOwnWindowLaunchEnabled, overrideConflictWarning, tabIdForToken } from '../src/context.js';
 import { buildModelCatalog, servedModelId, startProxy } from '../src/proxy.js';
+import { redactSecrets, redactUrl } from '../src/redact.js';
 import {
   autoModeCompatibilityWarning,
   buildClaudeEnv,
@@ -432,7 +433,7 @@ export function assertLaunchModelReadiness({ flags = {}, models = [], providerId
 }
 
 const createVerboseLog = (verbose) => (m) => {
-  if (verbose) process.stderr.write(`${m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`}\n`);
+  if (verbose) process.stderr.write(`${redactSecrets(m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`)}\n`);
 };
 
 const syncTimeoutFromEnv = (env = process.env) => Number(env.OPENBRIDGE_SYNC_TIMEOUT_MS) || undefined;
@@ -568,13 +569,7 @@ const DOCTOR_ENV_KEYS = [
 
 function redactEnvValue(name, value) {
   if (/KEY|TOKEN|SECRET|PASSWORD|AUTH_CONTENT/i.test(name)) return '[redacted]';
-  try {
-    const u = new URL(value);
-    if (u.username || u.password) { u.username = '***'; u.password = '***'; }
-    for (const key of [...u.searchParams.keys()]) u.searchParams.set(key, '***');
-    return u.toString();
-  } catch { /* not a URL */ }
-  return value;
+  return /_URL$/.test(name) ? redactUrl(value) : redactSecrets(value);
 }
 
 function checkLocalBind() {
@@ -601,7 +596,7 @@ function dbAuthWarning(discovery) {
 
 export async function runDoctor({ env = process.env, homedir = resolveHomedir(env), probe = false, loadSqlite } = {}) {
   const checks = [];
-  const add = (id, name, status, detail, hint) => checks.push({ id, name, status, detail, ...(hint ? { hint } : {}) });
+  const add = (id, name, status, detail, hint) => checks.push({ id, name, status, detail: redactSecrets(detail), ...(hint ? { hint } : {}) });
   const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
   const install = detectInstallation({ homedir, env, ...(loadSqlite ? { loadSqlite } : {}) });
   const dbUnavailable = install.discovery.dbAuthStatus === 'sqlite-unavailable';
@@ -917,7 +912,7 @@ async function doUniversalCommand(command, args, flags) {
   let clientOwnsTerminal = false;
   const warn = (m) => {
     if (clientOwnsTerminal && !flags.verbose) return;
-    process.stderr.write(`${m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`}\n`);
+    process.stderr.write(`${redactSecrets(m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`)}\n`);
   };
   const sources = flags.source ? flags.source.split(',').map((s) => s.trim()).filter(Boolean) : null;
 
@@ -1137,7 +1132,7 @@ async function main() {
   // background request must fail over silently instead of redrawing the screen.
   const warn = (m) => {
     if (claudeOwnsTerminal && !verbose) return;
-    process.stderr.write(`${m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`}\n`);
+    process.stderr.write(`${redactSecrets(m.startsWith('[openbridge]') ? m : `[openbridge] ${m}`)}\n`);
   };
 
   // Animated preflight only on a real TTY and never in claude -p/print mode,
@@ -1801,7 +1796,7 @@ export function handleEntrypointError(err, cleanup = null) {
     // CLI usage mistakes get a clean, actionable message (no stack trace).
     process.stderr.write(`${err.message}\n`);
   } else {
-    process.stderr.write(`openbridge: unexpected error: ${err.stack || err.message}\n`);
+    process.stderr.write(`openbridge: unexpected error: ${redactSecrets(err.stack || err.message)}\n`);
   }
   process.exitCode = 1;
 }
