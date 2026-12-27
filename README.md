@@ -503,9 +503,13 @@ How the `claude-cli`, `codex` and `agy` sources behave:
 Check the routes on your machine with your own accounts (uses a little quota):
 
 ```bash
+node scripts/live-matrix.mjs --help              # show options without a live run
 node scripts/live-matrix.mjs                     # every client and source
 node scripts/live-matrix.mjs claude,agy codex    # only these clients and sources
 ```
+
+Use `--parallel=N` to limit simultaneous routes. N must be a positive integer
+and defaults to 3. The script rejects unknown options before launching clients.
 
 ## Environment variables
 
