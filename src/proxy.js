@@ -3867,7 +3867,7 @@ async function handleServeLane({ res, body, route, provider, opts, log, requeste
         })}`,
       );
       emitLiveText(
-        `${tagBlock}\n[OpenBridge: ignored malformed or unknown <openbridge_tool_call> tag.]`,
+        '[OpenBridge: ignored malformed or unknown <openbridge_tool_call> tag.]',
       );
     },
     onUnclosedTag: (rest) => {
