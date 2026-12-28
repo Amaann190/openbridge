@@ -821,6 +821,7 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/pranaykhodade1922-dot" title="pranaykhodade1922-dot (1 contribution)"><img src="assets/contributors/pranaykhodade1922-dot.svg" width="64" height="64" alt="pranaykhodade1922-dot"></a>
   <a href="https://github.com/rajvveer" title="rajvveer (1 contribution)"><img src="assets/contributors/rajvveer.svg" width="64" height="64" alt="rajvveer"></a>
   <a href="https://github.com/techkayacodes" title="techkayacodes (1 contribution)"><img src="assets/contributors/techkayacodes.svg" width="64" height="64" alt="techkayacodes"></a>
+  <a href="https://github.com/webdevsamran" title="webdevsamran (1 contribution)"><img src="assets/contributors/webdevsamran.svg" width="64" height="64" alt="webdevsamran"></a>
   <a href="https://github.com/xbsheng" title="xbsheng (1 contribution)"><img src="assets/contributors/xbsheng.svg" width="64" height="64" alt="xbsheng"></a>
   <a href="https://github.com/y-67-l" title="y-67-l (1 contribution)"><img src="assets/contributors/y-67-l.svg" width="64" height="64" alt="y-67-l"></a>
 </p>
