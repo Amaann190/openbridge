@@ -809,6 +809,7 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/mlscpqyz" title="mlscpqyz (2 contributions)"><img src="assets/contributors/mlscpqyz.svg" width="64" height="64" alt="mlscpqyz"></a>
   <a href="https://github.com/pawanshrivas7" title="pawanshrivas7 (2 contributions)"><img src="assets/contributors/pawanshrivas7.svg" width="64" height="64" alt="pawanshrivas7"></a>
   <a href="https://github.com/prascli" title="prascli (2 contributions)"><img src="assets/contributors/prascli.svg" width="64" height="64" alt="prascli"></a>
+  <a href="https://github.com/z15332866041-glitch" title="z15332866041-glitch (2 contributions)"><img src="assets/contributors/z15332866041-glitch.svg" width="64" height="64" alt="z15332866041-glitch"></a>
   <a href="https://github.com/aliang5204" title="aliang5204 (1 contribution)"><img src="assets/contributors/aliang5204.svg" width="64" height="64" alt="aliang5204"></a>
   <a href="https://github.com/Amaann190" title="Amaann190 (1 contribution)"><img src="assets/contributors/Amaann190.svg" width="64" height="64" alt="Amaann190"></a>
   <a href="https://github.com/ankitroycodes" title="ankitroycodes (1 contribution)"><img src="assets/contributors/ankitroycodes.svg" width="64" height="64" alt="ankitroycodes"></a>
@@ -822,7 +823,6 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/techkayacodes" title="techkayacodes (1 contribution)"><img src="assets/contributors/techkayacodes.svg" width="64" height="64" alt="techkayacodes"></a>
   <a href="https://github.com/xbsheng" title="xbsheng (1 contribution)"><img src="assets/contributors/xbsheng.svg" width="64" height="64" alt="xbsheng"></a>
   <a href="https://github.com/y-67-l" title="y-67-l (1 contribution)"><img src="assets/contributors/y-67-l.svg" width="64" height="64" alt="y-67-l"></a>
-  <a href="https://github.com/z15332866041-glitch" title="z15332866041-glitch (1 contribution)"><img src="assets/contributors/z15332866041-glitch.svg" width="64" height="64" alt="z15332866041-glitch"></a>
 </p>
 <!-- contributors:end -->
 
