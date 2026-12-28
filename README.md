@@ -804,7 +804,7 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/musaaak" title="musaaak (5 contributions)"><img src="assets/contributors/musaaak.svg" width="64" height="64" alt="musaaak"></a>
   <a href="https://github.com/Dani-Google" title="Dani-Google (4 contributions)"><img src="assets/contributors/Dani-Google.svg" width="64" height="64" alt="Dani-Google"></a>
   <a href="https://github.com/BalderSKY" title="BalderSKY (3 contributions)"><img src="assets/contributors/BalderSKY.svg" width="64" height="64" alt="BalderSKY"></a>
-  <a href="https://github.com/EvenFuzzball70" title="EvenFuzzball70 (2 contributions)"><img src="assets/contributors/EvenFuzzball70.svg" width="64" height="64" alt="EvenFuzzball70"></a>
+  <a href="https://github.com/EvenFuzzball70" title="EvenFuzzball70 (3 contributions)"><img src="assets/contributors/EvenFuzzball70.svg" width="64" height="64" alt="EvenFuzzball70"></a>
   <a href="https://github.com/kanalia7355" title="kanalia7355 (2 contributions)"><img src="assets/contributors/kanalia7355.svg" width="64" height="64" alt="kanalia7355"></a>
   <a href="https://github.com/mlscpqyz" title="mlscpqyz (2 contributions)"><img src="assets/contributors/mlscpqyz.svg" width="64" height="64" alt="mlscpqyz"></a>
   <a href="https://github.com/pawanshrivas7" title="pawanshrivas7 (2 contributions)"><img src="assets/contributors/pawanshrivas7.svg" width="64" height="64" alt="pawanshrivas7"></a>
