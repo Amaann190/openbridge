@@ -348,6 +348,271 @@ test('launchers: Codex drops connector tools, OpenCode v2 gets a private server'
   assert.ok(config.provider.openbridge.models['agy/x']);
 });
 
+test('launchers: OpenCode run passes explicit -m model so continued sessions switch models', () => {
+  const opencode = resolveClientAdapter('opencode');
+  const build = (args, extra = {}) => opencode.buildArgs({ args, ...extra });
+
+  assert.deepEqual(
+    build(['run', '--continue', 'Say hi again.'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'Say hi again.'],
+  );
+  assert.deepEqual(
+    build(['run', '--continue', 'Say hi again.'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 1,
+    }),
+    ['run', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'Say hi again.'],
+  );
+  assert.deepEqual(
+    build(['run', '--continue', 'Say hi again.'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: null,
+    }),
+    ['run', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'Say hi again.'],
+  );
+  assert.deepEqual(
+    build(['run', '--standalone', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '-m', 'openbridge/claude-cli/sonnet', '--standalone', '--continue', 'hi'],
+  );
+  assert.deepEqual(
+    build(['run', '--server', 'http://127.0.0.1:4096', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '-m', 'openbridge/claude-cli/sonnet', '--server', 'http://127.0.0.1:4096', '--continue', 'hi'],
+  );
+  // Explicit -m / --model on `opencode run` itself still wins.
+  assert.deepEqual(
+    build(['run', '--continue', '-m', 'openbridge/claude-cli/opus', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--continue', '-m', 'openbridge/claude-cli/opus', 'hi'],
+  );
+  assert.deepEqual(
+    build(['run', '--continue', '--model', 'openbridge/claude-cli/opus', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--continue', '--model', 'openbridge/claude-cli/opus', 'hi'],
+  );
+  assert.deepEqual(
+    build(['run', '--continue', '--model=openbridge/claude-cli/opus', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--continue', '--model=openbridge/claude-cli/opus', 'hi'],
+  );
+  // Positional args after `--` are not flags.
+  assert.deepEqual(
+    build(['run', '--continue', '--', '-m', 'explain -m'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', '--continue', '--', '-m', 'explain -m'],
+  );
+  assert.deepEqual(
+    build(['run', '--', '--standalone', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: false,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--', '--standalone', 'hi'],
+  );
+  // Without an explicit OpenBridge -m, do not override a continued session's saved model.
+  assert.deepEqual(
+    build(['run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: false,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--continue', 'hi'],
+  );
+  // TUI launches (v2 has no --model) and other subcommands never get -m.
+  assert.deepEqual(
+    build([], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['--standalone'],
+  );
+  assert.deepEqual(
+    build(['--continue'], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['--standalone', '--continue'],
+  );
+  assert.deepEqual(
+    build(['.'], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['--standalone', '.'],
+  );
+  assert.deepEqual(
+    build(['service', 'status'], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['service', 'status'],
+  );
+});
+
+test('launchers: glued -m<value> is treated as an explicit model flag', () => {
+  const opencode = resolveClientAdapter('opencode');
+  const oc = (args, extra = {}) => opencode.buildArgs({ args, ...extra });
+
+  // OpenCode: glued -m on `run` must suppress adapter injection (last-wins otherwise).
+  assert.deepEqual(
+    oc(['run', '--continue', '-mopenbridge/claude-cli/opus', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['run', '--standalone', '--continue', '-mopenbridge/claude-cli/opus', 'hi'],
+  );
+  assert.deepEqual(
+    oc(['run', '-mopenbridge/claude-cli/opus', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 1,
+    }),
+    ['run', '-mopenbridge/claude-cli/opus', '--continue', 'hi'],
+  );
+
+  // Codex: glued -m suppresses the adapter's own -m injection.
+  const codex = resolveClientAdapter('codex');
+  assert.deepEqual(
+    codex.buildArgs({ args: ['exec', '-mopenbridge/claude-cli/opus', 'hi'], model: 'agy/default', port: 1, explicitModel: true }),
+    [
+      '-c', 'model_provider="openbridge"',
+      '-c', 'model_providers.openbridge.name="OpenBridge"',
+      '-c', 'model_providers.openbridge.base_url="http://127.0.0.1:1/v1"',
+      '-c', 'model_providers.openbridge.env_key="OPENAI_API_KEY"',
+      '-c', 'model_providers.openbridge.wire_api="responses"',
+      '--disable', 'apps',
+      'exec', '-mopenbridge/claude-cli/opus', 'hi',
+    ],
+  );
+
+  // Gemini: glued -m suppresses the adapter's own -m injection.
+  const gemini = resolveClientAdapter('gemini');
+  assert.deepEqual(
+    gemini.buildArgs({ args: ['-mopenbridge/claude-cli/opus', 'hi'], model: 'agy/default', explicitModel: true }),
+    ['-mopenbridge/claude-cli/opus', 'hi'],
+  );
+});
+
+test('launchers: OpenCode run after global flags gets -m and preserves globals', () => {
+  const opencode = resolveClientAdapter('opencode');
+  const build = (args, extra = {}) => opencode.buildArgs({ args, ...extra });
+
+  assert.deepEqual(
+    build(['--print-logs', 'run', '--continue', 'Say hi again.'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--print-logs', 'run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'Say hi again.'],
+  );
+  assert.deepEqual(
+    build(['--log-level', 'debug', 'run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--log-level', 'debug', 'run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'hi'],
+  );
+  assert.deepEqual(
+    build(['--log-level=debug', 'run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--log-level=debug', 'run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'hi'],
+  );
+  // Multiple globals before run.
+  assert.deepEqual(
+    build(['--print-logs', '--log-level', 'debug', 'run', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--print-logs', '--log-level', 'debug', 'run', '--standalone', '-m', 'openbridge/claude-cli/sonnet', 'hi'],
+  );
+  // --server is a global value flag; it also suppresses --standalone.
+  assert.deepEqual(
+    build(['--server', 'http://127.0.0.1:4096', 'run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--server', 'http://127.0.0.1:4096', 'run', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'hi'],
+  );
+  assert.deepEqual(
+    build(['--server=http://127.0.0.1:4096', 'run', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--server=http://127.0.0.1:4096', 'run', '-m', 'openbridge/claude-cli/sonnet', 'hi'],
+  );
+  // Existing --standalone global before run should not be duplicated.
+  assert.deepEqual(
+    build(['--standalone', 'run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--standalone', 'run', '-m', 'openbridge/claude-cli/sonnet', '--continue', 'hi'],
+  );
+  // User's own -m after run still wins (separated and glued).
+  assert.deepEqual(
+    build(['--print-logs', 'run', '--continue', '-m', 'openbridge/claude-cli/opus', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: true,
+      majorVersion: 2,
+    }),
+    ['--print-logs', 'run', '--standalone', '--continue', '-m', 'openbridge/claude-cli/opus', 'hi'],
+  );
+  // No explicit OpenBridge model: preserve globals, add only standalone.
+  assert.deepEqual(
+    build(['--print-logs', 'run', '--continue', 'hi'], {
+      model: 'claude-cli/sonnet',
+      explicitModel: false,
+      majorVersion: 2,
+    }),
+    ['--print-logs', 'run', '--standalone', '--continue', 'hi'],
+  );
+});
+
+test('launchers: OpenCode global-flag TUI/non-run shapes stay conservative', () => {
+  const opencode = resolveClientAdapter('opencode');
+  const build = (args, extra = {}) => opencode.buildArgs({ args, ...extra });
+
+  // TUI with global flags before a path/empty arg list.
+  assert.deepEqual(build(['--print-logs'], { majorVersion: 2 }), ['--standalone', '--print-logs']);
+  assert.deepEqual(build(['--print-logs', '.'], { majorVersion: 2 }), ['--standalone', '--print-logs', '.']);
+  assert.deepEqual(build(['--log-level', 'debug'], { majorVersion: 2 }), ['--standalone', '--log-level', 'debug']);
+  // Non-run subcommand after a global flag is not treated as `run`.
+  assert.deepEqual(
+    build(['--print-logs', 'service', 'status'], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['--print-logs', 'service', 'status'],
+  );
+  // Unknown leading flag: keep today's conservative behavior (no run detection).
+  assert.deepEqual(
+    build(['--unknown', 'run', '--continue', 'hi'], { model: 'claude-cli/sonnet', explicitModel: true, majorVersion: 2 }),
+    ['--standalone', '--unknown', 'run', '--continue', 'hi'],
+  );
+  // --help/--version are terminals: do not misread a later token as a subcommand.
+  assert.deepEqual(build(['--help', 'run'], { majorVersion: 2 }), ['--standalone', '--help', 'run']);
+  assert.deepEqual(build(['--version'], { majorVersion: 2 }), ['--standalone', '--version']);
+});
+
 test('effort: every client spelling is understood and every upstream gets its own', () => {
   const read = (proto, body) => PROTOCOLS[proto].toCanonicalRequest(body, {}).effort;
   assert.equal(read('anthropic', { output_config: { effort: 'max' }, thinking: { type: 'adaptive' } }), 'max');
@@ -529,4 +794,26 @@ test('a background auth failure never writes over the running client', async (t)
   await new Promise(r => child.on('close', r));
   assert.match(out, /client saw (401|502)/);
   assert.equal(err, '');
+});
+
+test('only clients with a short model option treat glued -m as an override', () => {
+  const opts = { model: 'auto', explicitModel: true };
+  for (const name of ['codex', 'gemini', 'opencode']) {
+    const prefix = name === 'opencode' ? ['run'] : [];
+    const args = [...prefix, '-mcustom', 'hello'];
+    assert.deepEqual(resolveClientAdapter(name).buildArgs({ ...opts, args }), args);
+  }
+  const args = ['-m', 'message'];
+  assert.deepEqual(resolveClientAdapter('aider').buildArgs({ ...opts, args }), ['--model', 'openai/auto', ...args]);
+});
+
+test('OpenCode inserts run options after global flags, never inside a prompt', () => {
+  const client = resolveClientAdapter('opencode');
+  const build = (args) => client.buildArgs({ args, model: 'x', explicitModel: true, majorVersion: 2 });
+  const prefix = ['--print-logs', '--log-level', 'DEBUG', 'run'];
+  assert.deepEqual(build([...prefix, '--continue']), [...prefix, '--standalone', '-m', 'openbridge/x', '--continue']);
+  assert.deepEqual(build(['--log-level=INFO', 'run', '-muser']), ['--log-level=INFO', 'run', '--standalone', '-muser']);
+  assert.deepEqual(build(['--print-logs', 'models', 'run']), ['--print-logs', 'models', 'run']);
+  assert.deepEqual(build(['--', 'run']), ['--standalone', '--', 'run']);
+  assert.deepEqual(build(['run', '--', '-mtext']), ['run', '--standalone', '-m', 'openbridge/x', '--', '-mtext']);
 });

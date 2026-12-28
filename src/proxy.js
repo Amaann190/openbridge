@@ -7,7 +7,7 @@
 // quirks of free-tier models.
 
 import http from 'node:http';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   formatQuotaResetText,
   isDirectlyCallableProtocol,
@@ -33,6 +33,7 @@ import { redactErrorText, redactSecrets, redactUrl } from './redact.js';
 import { isContextGuardEnabled, parseScopedPath, resolveContextReserve } from './context.js';
 import { resolveModelContextInfoFromModels } from './context-resolver.js';
 import { createContextTracker } from './context-tracker.js';
+import { constantTimeEqual, isJsonContentType, isLoopbackHostHeader } from './request-guards.js';
 import {
   createResponsesStateStore,
   dispatchUniversalRequest,
@@ -2186,9 +2187,15 @@ function closeSocketAfterResponse(req, res) {
 }
 
 /** Deliver a body-limit error exactly once, then close the connection cleanly. */
-function sendBodyLimitError(req, res, err) {
+function sendBodyLimitError(req, res, err, protocol = 'anthropic') {
   if (!res.writableEnded && !res.destroyed) {
-    sendAnthropicError(res, err.statusCode, 'invalid_request_error', err.message, { connection: 'close' });
+    if (protocol === 'anthropic') {
+      sendAnthropicError(res, err.statusCode, 'invalid_request_error', err.message, { connection: 'close' });
+    } else {
+      sendProtocolError(res, protocol, err.statusCode, err.message, 'invalid_request_error', {
+        extraHeaders: { connection: 'close' },
+      });
+    }
   }
   closeSocketAfterResponse(req, res);
 }
@@ -2349,6 +2356,7 @@ function safeParseJson(text) {
 // Practical default: Claude Code image/tool payloads fit comfortably, while a
 // runaway request can never buffer the old 256 MB inline.
 const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024;
+const DEFAULT_BODY_IDLE_TIMEOUT_MS = 30000;
 
 // Node treats delays above the signed 32-bit range as a 1 ms timeout.
 function timerMs(value) {
@@ -2360,7 +2368,7 @@ function timerMs(value) {
 function resolveRequestLimits(opts = {}) {
   const env = opts.stateEnv || process.env;
   return {
-    bodyIdleTimeoutMs: timerMs(opts.bodyIdleTimeoutMs) ?? timerMs(env.OPENBRIDGE_BODY_IDLE_TIMEOUT_MS) ?? 30000,
+    bodyIdleTimeoutMs: timerMs(opts.bodyIdleTimeoutMs) ?? timerMs(env.OPENBRIDGE_BODY_IDLE_TIMEOUT_MS) ?? DEFAULT_BODY_IDLE_TIMEOUT_MS,
     upstreamTimeoutMs: timerMs(opts.upstreamTimeoutMs) ?? timerMs(env.OPENBRIDGE_UPSTREAM_TIMEOUT_MS) ?? 900000,
     streamIdleTimeoutMs: timerMs(opts.streamIdleTimeoutMs) ?? timerMs(env.OPENBRIDGE_STREAM_IDLE_TIMEOUT_MS) ?? 900000,
     maxBodyBytes:
@@ -2389,7 +2397,10 @@ function declaredContentLength(req) {
  * crosses the limit; the request is paused instead of destroyed so the caller
  * can still deliver a complete 413 response on the same socket.
  */
-function readBody(req, { maxBodyBytes: limit, bodyIdleTimeoutMs }) {
+export function readBody(req, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : null;
+  const limit = positiveInt(options?.maxBodyBytes) ?? DEFAULT_MAX_BODY_BYTES;
+  const bodyIdleTimeoutMs = timerMs(options?.bodyIdleTimeoutMs) ?? DEFAULT_BODY_IDLE_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
     const tooLarge = () => httpError(413, `OpenBridge: request body exceeds the ${limit}-byte limit`);
     const declared = declaredContentLength(req);
@@ -2475,40 +2486,6 @@ function modelRefForStatusQuery(opts, rawModel) {
     if (opts?.providers?.has?.(maybeProvider)) return { provider: maybeProvider, modelId: cleaned.slice(slash + 1) };
   }
   return { provider: opts?.defaultRoute?.provider || 'unknown', modelId: cleaned };
-}
-
-function isLoopbackHostHeader(hostHeader) {
-  if (!hostHeader) return true;
-  if (typeof hostHeader !== 'string') return false;
-  const trimmed = hostHeader.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(`http://${trimmed}`);
-    if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return false;
-    const hostname = parsed.hostname.toLowerCase();
-    return (
-      hostname === 'localhost' ||
-      hostname === '[::1]' ||
-      hostname === '::1' ||
-      /^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(hostname)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function isJsonContentType(contentType) {
-  if (typeof contentType !== 'string') return false;
-  const mediaType = contentType.split(';', 1)[0].trim().toLowerCase();
-  return mediaType === 'application/json';
-}
-
-function constantTimeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
 }
 
 function extractProxyAuthToken(req, url = null) {
@@ -2802,15 +2779,18 @@ async function handleRequest(req, res, opts, log) {
     }
     let body;
     try {
-      const raw = await readBody(req, opts.maxBodyBytes);
+      const raw = await readBody(req, opts);
       body = safeParseJson(raw);
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         sendProtocolError(res, universalProto, 400, 'Request body must be a valid JSON object', 'invalid_request_error');
         return;
       }
     } catch (err) {
-      if (err.statusCode === 413) sendProtocolError(res, universalProto, 413, err.message, 'invalid_request_error');
-      else sendProtocolError(res, universalProto, err.statusCode || 400, err.message, 'invalid_request_error');
+      if (err.statusCode === 413 || err.statusCode === 408) {
+        sendBodyLimitError(req, res, err, universalProto);
+      } else {
+        sendProtocolError(res, universalProto, err.statusCode || 400, err.message, 'invalid_request_error');
+      }
       return;
     }
     let geminiModel = '';
@@ -3867,7 +3847,7 @@ async function handleServeLane({ res, body, route, provider, opts, log, requeste
         })}`,
       );
       emitLiveText(
-        `${tagBlock}\n[OpenBridge: ignored malformed or unknown <openbridge_tool_call> tag.]`,
+        '[OpenBridge: ignored malformed or unknown <openbridge_tool_call> tag.]',
       );
     },
     onUnclosedTag: (rest) => {
@@ -5303,7 +5283,7 @@ export function startProxy(opts) {
         : Promise.resolve('');
       serveState.starting = bridgeReady
         .then((bridgeUrl) =>
-          startServerImpl({ binary: opts?.opencodeBinary, signal: controller.signal, log, ...(bridgeUrl ? { bridgeUrl } : {}) }),
+          startServerImpl({ binary: opts?.opencodeBinary, signal: controller.signal, log, ...(bridgeUrl ? { bridgeUrl, bridgeToken: serveToolBridge.token } : {}) }),
         )
         .then((server) => {
           // `proxy.close()` (or a newer invalidation) landed while the child was

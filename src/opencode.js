@@ -3101,7 +3101,7 @@ export function resetOpencodeCaches() {
  * tail for failure diagnostics. The returned object exposes `pid`, `exited`,
  * `exitCode`, `exitSignal`, `stderrTail`, `close()` and `onExit(fn)`.
  */
-export function startOpencodeServer({ binary, env = process.env, platform = process.platform, spawnImpl = null, timeoutMs = 30000, signal = null, log = () => {}, bridgeUrl = '', bridgeExtraConfig = null } = {}) {
+export function startOpencodeServer({ binary, env = process.env, platform = process.platform, spawnImpl = null, timeoutMs = 30000, signal = null, log = () => {}, bridgeUrl = '', bridgeToken = '', bridgeExtraConfig = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new OpenBridgeError('opencode serve startup aborted', { code: 'SERVER_ABORTED' }));
@@ -3118,7 +3118,7 @@ export function startOpencodeServer({ binary, env = process.env, platform = proc
     // prompt-tag tool fallback still applies.
     let childEnv = env;
     if (bridgeUrl) {
-      const merged = mergeServeBridgeConfigContent(env?.OPENCODE_CONFIG_CONTENT, bridgeUrl, bridgeExtraConfig);
+      const merged = mergeServeBridgeConfigContent(env?.OPENCODE_CONFIG_CONTENT, bridgeUrl, bridgeExtraConfig, bridgeToken);
       if (merged.ok) {
         childEnv = { ...env, OPENCODE_CONFIG_CONTENT: merged.content };
       } else {
@@ -3377,6 +3377,8 @@ const MAX_SERVE_TOOL_SECTION_CHARS = 9000;
 const MAX_SERVE_SYSTEM_SECTION_CHARS = 9000;
 const SERVE_TOOL_CALL_OPEN = '<openbridge_tool_call>';
 const SERVE_TOOL_CALL_CLOSE = '</openbridge_tool_call>';
+const MAX_SERVE_TAG_CHARS = 256 * 1024;
+const MALFORMED_SERVE_TAG_NOTICE = '[OpenBridge: ignored malformed or unknown <openbridge_tool_call> tag.]';
 
 /** Resolve the serve prompt character budget (env override, bounded). */
 function servePromptMaxChars(options = {}) {
@@ -4080,7 +4082,7 @@ export function createServeToolTagParser({
 } = {}) {
   const resolver = createServeToolTagAllowedResolver(tools);
   let carry = '';
-  let inTag = false;
+  let tag = null;
   let atLineStart = true;
   let fenceChar = '';
   let fenceLen = 0;
@@ -4192,7 +4194,14 @@ export function createServeToolTagParser({
         if (rest.startsWith(SERVE_TOOL_CALL_OPEN)) {
           flushOut();
           carry = rest;
-          inTag = true;
+          tag = {
+            offset: SERVE_TOOL_CALL_OPEN.length,
+            quoted: false,
+            escaped: false,
+            depth: 0,
+            objectEnd: null,
+            oversized: false,
+          };
           return;
         }
         if (!isFlush && SERVE_TOOL_CALL_OPEN.startsWith(rest)) {
@@ -4210,40 +4219,76 @@ export function createServeToolTagParser({
     carry = '';
   };
 
-  const drain = (isFlush) => {
-    for (;;) {
-      if (inTag) {
-        const closeIdx = carry.indexOf(SERVE_TOOL_CALL_CLOSE);
-        if (closeIdx === -1) {
-          if (!isFlush) return;
-          const rest = carry;
-          carry = '';
-          inTag = false;
-          sawUnclosedTag = true;
-          if (typeof onUnclosedTag === 'function') onUnclosedTag(rest);
+  // Scan only new characters. A marker in a JSON string is argument data,
+  // including when the escape or the marker spans two progress events.
+  const consumeTag = (isFlush) => {
+    while (tag.offset < carry.length) {
+      const ch = carry[tag.offset];
+      if (!tag.quoted && ch === '<') {
+        if (carry.startsWith(SERVE_TOOL_CALL_CLOSE, tag.offset)) {
+          const end = tag.offset + SERVE_TOOL_CALL_CLOSE.length;
+          const block = tag.oversized ? null : carry.slice(0, end);
+          carry = carry.slice(end);
+          tag = null;
+          if (block) {
+            const call = resolver.size ? parseSingleServeToolTagBlock(block, resolver) : null;
+            if (call) onToolCall(call);
+            else if (onMalformedTag) onMalformedTag(block);
+            else emitText(MALFORMED_SERVE_TAG_NOTICE);
+          }
           return;
         }
-        const tagBlock = carry.slice(0, closeIdx + SERVE_TOOL_CALL_CLOSE.length);
-        carry = carry.slice(closeIdx + SERVE_TOOL_CALL_CLOSE.length);
-        inTag = false;
-        const call = resolver.size ? parseSingleServeToolTagBlock(tagBlock, resolver) : null;
-        if (call) {
-          onToolCall(call);
-        } else if (typeof onMalformedTag === 'function') {
-          onMalformedTag(tagBlock);
-        } else {
-          emitText(tagBlock);
-        }
-        continue;
+        if (!isFlush && carry.length - tag.offset < SERVE_TOOL_CALL_CLOSE.length &&
+            SERVE_TOOL_CALL_CLOSE.startsWith(carry.slice(tag.offset))) break;
       }
-      const beforeCarry = carry;
-      consumePlainText(isFlush);
-      if (!inTag) {
-        // Hold nothing back on flush; outside tags consumePlainText already
-        // kept only a trailing partial open tag or incomplete backtick run.
-        if (!isFlush && carry.length && carry === beforeCarry) return;
-        if (!inTag) return;
+      tag.offset++;
+      if (tag.quoted) {
+        if (tag.escaped) tag.escaped = false;
+        else if (ch === '\\') tag.escaped = true;
+        else if (ch === '"' || ch === '\n' || ch === '\r') tag.quoted = false;
+      } else if (ch === '"') {
+        tag.quoted = true;
+      } else if (ch === '{') {
+        tag.depth++;
+      } else if (ch === '}' && tag.depth > 0) {
+        tag.depth--;
+        if (tag.depth === 0) tag.objectEnd = tag.offset;
       }
+      if (!tag.oversized && tag.offset > MAX_SERVE_TAG_CHARS) {
+        tag.oversized = true;
+        emitText('[OpenBridge: oversized <openbridge_tool_call> tag was not executed.]');
+      }
+    }
+    if (tag.oversized) {
+      // Keep a bounded candidate prose suffix until EOF or a closing marker.
+      // Otherwise retain only a possible split closing marker.
+      const keepTail = tag.objectEnd !== null && carry.length - tag.objectEnd <= MAX_SERVE_TAG_CHARS;
+      const discard = keepTail ? tag.objectEnd : tag.offset;
+      carry = carry.slice(discard);
+      tag.offset -= discard;
+      tag.objectEnd = keepTail ? 0 : null;
+    }
+    if (!isFlush) return;
+    const rest = carry;
+    const tail = tag.objectEnd !== null ? rest.slice(tag.objectEnd) : '';
+    const oversized = tag.oversized;
+    tag = null;
+    carry = '';
+    if (!oversized) {
+      sawUnclosedTag = true;
+      if (onUnclosedTag) onUnclosedTag(rest);
+      else emitText('[OpenBridge: truncated <openbridge_tool_call> tag was not executed.]');
+    }
+    // Only recover prose after a balanced object, never a partial argument.
+    if (/^[ \t]*\r?\n/.test(tail) && !tail.includes(SERVE_TOOL_CALL_OPEN)) emitText(tail);
+  };
+
+  const drain = (isFlush) => {
+    for (;;) {
+      if (!tag) consumePlainText(isFlush);
+      if (!tag) return;
+      consumeTag(isFlush);
+      if (tag) return;
     }
   };
 
@@ -4254,7 +4299,7 @@ export function createServeToolTagParser({
       drain(false);
     },
     flush() {
-      if (carry) drain(true);
+      if (carry || tag) drain(true);
       if (carry) {
         // Any remaining safe partial prefix (e.g. "<open") is prose, not a tag.
         const rest = carry;
@@ -4274,13 +4319,12 @@ export function createServeToolTagParser({
  * tags emitted by a serve-lane model into Anthropic-shaped tool calls. Backtick
  * quoted and fenced-code mentions are ignored and left intact. Unknown or
  * unparseable calls are ignored; invalid arguments for a known tool throw.
- * Tags are stripped when at least one valid call was extracted.
+ * Malformed or truncated tags are replaced by a notice without their payload.
  */
 export function parseServeToolCalls(text, tools = []) {
   const raw = typeof text === 'string' ? text : '';
   const list = Array.isArray(tools) ? tools : [];
-  const resolver = createServeToolTagAllowedResolver(list);
-  if (!resolver.size || !raw.includes(SERVE_TOOL_CALL_OPEN)) {
+  if (!raw.includes(SERVE_TOOL_CALL_OPEN)) {
     return { text: raw.trim(), toolCalls: [] };
   }
   const toolCalls = [];
@@ -4289,12 +4333,9 @@ export function parseServeToolCalls(text, tools = []) {
     tools: list,
     onText: (chunk) => visibleParts.push(chunk),
     onToolCall: (call) => toolCalls.push(call),
-    onMalformedTag: () => {},
-    onUnclosedTag: (rest) => visibleParts.push(rest),
   });
   parser.push(raw);
   parser.flush();
-  if (!toolCalls.length) return { text: raw.trim(), toolCalls: [] };
   return { text: visibleParts.join('').trim(), toolCalls };
 }
 
@@ -4797,37 +4838,50 @@ export async function serveChat({
   let bridgePermissionRejects = 0;
   let lastPermissionKey = '';
   let identicalPermissionRejects = 0;
-  let lastPermissionIssue = null;
+  let permissionCheckFailures = 0;
 
   /**
    * A pending tool-permission request would block the run until the deadline:
    * text-only sessions deny tools, so if one appears the bridge rejects it and
-   * reports the exact action/resource. Permission-check transport errors are
-   * logged, never swallowed silently.
+   * reports the exact action/resource. `{ unknown: true }` means the check
+   * itself failed: the caller must not act on the run until a check succeeds,
+   * and repeated failures end the run.
    */
   const pendingPermission = async (sessionId) => {
+    const checkFailed = (issue, error, fatal = false) => {
+      permissionCheckFailures += 1;
+      log(
+        `[openbridge] opencode serve permission check failed (${issue}) (${permissionCheckFailures}/${MAX_CONSECUTIVE_SERVE_POLL_FAILURES})`,
+      );
+      if (fatal || permissionCheckFailures >= MAX_CONSECUTIVE_SERVE_POLL_FAILURES) throw error;
+      return { unknown: true };
+    };
     let listed;
     try {
       listed = await call('GET', `/api/session/${sessionId}/permission`);
     } catch (err) {
       if (err && err.code === 'SERVE_CANCELLED') throw err;
-      const issue = err && err.message ? err.message : String(err);
-      if (issue !== lastPermissionIssue) {
-        lastPermissionIssue = issue;
-        log(`[openbridge] opencode serve permission check failed: ${issue}`);
-      }
-      return null;
+      return checkFailed(err && err.message ? err.message : String(err), err);
     }
     if (!listed.ok) {
-      const issue = `HTTP ${listed.status}${listed.text ? `: ${listed.text.slice(0, 160)}` : ''}`;
-      if (issue !== lastPermissionIssue) {
-        lastPermissionIssue = issue;
-        log(`[openbridge] opencode serve permission check failed (${issue})`);
-      }
-      return null;
+      const detail = listed.text ? listed.text.slice(0, 160) : '';
+      const error = new OpenBridgeError(
+        `opencode serve could not list tool permission requests (HTTP ${listed.status}), so the run was stopped`,
+        { code: 'SERVE_PERMISSION_REJECTED', hint: detail || undefined },
+      );
+      return checkFailed(`HTTP ${listed.status}${detail ? `: ${detail}` : ''}`, error, [401, 403, 404].includes(listed.status));
     }
-    lastPermissionIssue = null;
-    const list = Array.isArray(listed.json?.data) ? listed.json.data : Array.isArray(listed.json) ? listed.json : [];
+    const list = Array.isArray(listed.json?.data) ? listed.json.data : listed.json;
+    if (!Array.isArray(list)) {
+      return checkFailed(
+        'the reply is not a list',
+        new OpenBridgeError('opencode serve could not list tool permission requests (the reply is not a list), so the run was stopped', {
+          code: 'SERVE_PERMISSION_REJECTED',
+          hint: listed.text ? listed.text.slice(0, 160) : undefined,
+        }),
+      );
+    }
+    permissionCheckFailures = 0;
     const first = list.find((entry) => entry && (entry.id || entry.requestID));
     if (!first) return null;
     const id = first.id || first.requestID;
@@ -4981,7 +5035,7 @@ export async function serveChat({
   let cleanupTimeoutMs = deleteTimeoutMs;
   // Structured tool bridge: when the serve child was started with the bridge
   // MCP server configured, use the restricted bridge agent (only the bridge
-  // tools are permitted; built-in OpenCode tools are denied). If the server
+  // tools run; built-in OpenCode tools ask and are rejected). If the server
   // does not know that agent (older/different serve instance), fall back to a
   // plain session and keep the prompt-tag tool fallback.
   const clientTools = Array.isArray(body?.tools) ? body.tools : [];
@@ -5590,6 +5644,10 @@ export async function serveChat({
       const ordered = orderServeMessages(items);
       noteInternalToolSteps(ordered);
       const pendingPermissionNow = await pendingPermission(sessionId);
+      if (pendingPermissionNow?.unknown) {
+        assertNotStalled();
+        continue;
+      }
       emitProgress(ordered, pendingPermissionNow);
       updateProgress(ordered);
       const textOut = latestAssistantText(ordered);
@@ -5741,7 +5799,8 @@ export async function serveChat({
             hint: 'the model returned no visible text (it may have attempted a tool call the bridge cannot complete)',
           });
         }
-        return finalAnswer({ text: textOut, modelId: modelIdFrom(ordered, modelId), sessionId, ...finishField });
+        const visibleText = textOut.includes(SERVE_TOOL_CALL_OPEN) ? served.text : textOut;
+        return finalAnswer({ text: visibleText, modelId: modelIdFrom(ordered, modelId), sessionId, ...finishField });
       }
 
       // Legacy/compat path: no `idle` item, so the newest assistant message's
@@ -5765,7 +5824,8 @@ export async function serveChat({
           if (served.toolCalls.length) {
             return finalAnswer({ text: served.text, modelId: modelIdFrom(ordered, modelId), sessionId, toolCalls: served.toolCalls, ...finishField });
           }
-          return finalAnswer({ text: finalText, modelId: modelIdFrom(ordered, modelId), sessionId, ...finishField });
+          const visibleText = finalText.includes(SERVE_TOOL_CALL_OPEN) ? served.text : finalText;
+          return finalAnswer({ text: visibleText, modelId: modelIdFrom(ordered, modelId), sessionId, ...finishField });
         }
         // Empty completion without a terminal idle is ambiguous; deliberately
         // do not throw SERVE_EMPTY_ANSWER here (only a terminal idle proves
