@@ -805,13 +805,13 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/BalderSKY" title="BalderSKY (4 contributions)"><img src="assets/contributors/BalderSKY.svg" width="64" height="64" alt="BalderSKY"></a>
   <a href="https://github.com/Dani-Google" title="Dani-Google (4 contributions)"><img src="assets/contributors/Dani-Google.svg" width="64" height="64" alt="Dani-Google"></a>
   <a href="https://github.com/EvenFuzzball70" title="EvenFuzzball70 (3 contributions)"><img src="assets/contributors/EvenFuzzball70.svg" width="64" height="64" alt="EvenFuzzball70"></a>
+  <a href="https://github.com/Amaann190" title="Amaann190 (2 contributions)"><img src="assets/contributors/Amaann190.svg" width="64" height="64" alt="Amaann190"></a>
   <a href="https://github.com/kanalia7355" title="kanalia7355 (2 contributions)"><img src="assets/contributors/kanalia7355.svg" width="64" height="64" alt="kanalia7355"></a>
   <a href="https://github.com/mlscpqyz" title="mlscpqyz (2 contributions)"><img src="assets/contributors/mlscpqyz.svg" width="64" height="64" alt="mlscpqyz"></a>
   <a href="https://github.com/pawanshrivas7" title="pawanshrivas7 (2 contributions)"><img src="assets/contributors/pawanshrivas7.svg" width="64" height="64" alt="pawanshrivas7"></a>
   <a href="https://github.com/prascli" title="prascli (2 contributions)"><img src="assets/contributors/prascli.svg" width="64" height="64" alt="prascli"></a>
   <a href="https://github.com/z15332866041-glitch" title="z15332866041-glitch (2 contributions)"><img src="assets/contributors/z15332866041-glitch.svg" width="64" height="64" alt="z15332866041-glitch"></a>
   <a href="https://github.com/aliang5204" title="aliang5204 (1 contribution)"><img src="assets/contributors/aliang5204.svg" width="64" height="64" alt="aliang5204"></a>
-  <a href="https://github.com/Amaann190" title="Amaann190 (1 contribution)"><img src="assets/contributors/Amaann190.svg" width="64" height="64" alt="Amaann190"></a>
   <a href="https://github.com/ankitroycodes" title="ankitroycodes (1 contribution)"><img src="assets/contributors/ankitroycodes.svg" width="64" height="64" alt="ankitroycodes"></a>
   <a href="https://github.com/Anshieee" title="Anshieee (1 contribution)"><img src="assets/contributors/Anshieee.svg" width="64" height="64" alt="Anshieee"></a>
   <a href="https://github.com/cyber-suraj" title="cyber-suraj (1 contribution)"><img src="assets/contributors/cyber-suraj.svg" width="64" height="64" alt="cyber-suraj"></a>
