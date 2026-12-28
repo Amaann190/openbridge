@@ -30,6 +30,7 @@ import {
 } from './opencode.js';
 import { createServeToolBridge } from './serve-tool-bridge.js';
 import { redactErrorText, redactSecrets, redactUrl } from './redact.js';
+import { startRequestTrace } from './request-trace.js';
 import { isContextGuardEnabled, parseScopedPath, resolveContextReserve } from './context.js';
 import { resolveModelContextInfoFromModels } from './context-resolver.js';
 import { createContextTracker } from './context-tracker.js';
@@ -2414,6 +2415,7 @@ export function readBody(req, opts = {}) {
     let size = 0;
     const finish = (err) => {
       clearTimeout(timer);
+      req.openbridgeBodyBytes = size;
       req.off('data', onData);
       req.off('end', onEnd);
       req.off('aborted', onAbort);
@@ -2819,8 +2821,9 @@ async function handleRequest(req, res, opts, log) {
     res.once('close', () => {
       if (!res.writableEnded) controller.abort();
     });
+    const attemptTrace = req.openbridgeTrace?.attempt(route);
     try {
-      await dispatchUniversalRequest({
+      const outcome = await dispatchUniversalRequest({
         clientProtocol: universalProto,
         body,
         modelHint,
@@ -2834,8 +2837,11 @@ async function handleRequest(req, res, opts, log) {
         res,
         signal: controller.signal,
         log,
+        onRetry: attemptTrace?.retry,
       });
+      attemptTrace?.done(outcome);
     } catch (err) {
+      attemptTrace?.done({ ok: false, status: err.statusCode });
       log(`[openbridge] universal ${universalProto} failed: ${err.stack || err.message}`);
       sendProtocolError(res, universalProto, err.statusCode || 502, `OpenBridge translation failed: ${err.message}`, 'api_error');
     } finally {
@@ -3213,6 +3219,7 @@ async function attemptRoute({
   sessionId = null,
   beforeResponse = null,
   downstreamSignal = null,
+  onRetry = () => {},
 }) {
   const { fetchImpl } = opts;
   const target = route.modelId;
@@ -3256,6 +3263,7 @@ async function attemptRoute({
       isBackground,
       sessionId,
       signal: downstreamSignal,
+      onRetry,
     });
     if (outcome && (outcome.ok || outcome.downstreamAborted)) return outcome;
     return outcome || { ok: false, status: 502, type: 'api_error', message: 'OpenBridge: opencode serve lane failed' };
@@ -3336,7 +3344,10 @@ async function attemptRoute({
     const retry = downstreamSignal?.aborted
       ? null
       : streamUsageRetryBody(openaiBody, result.response.status, result.errorText);
-    if (retry) result = await send(retry);
+    if (retry) {
+      onRetry('stream_usage_rejected');
+      result = await send(retry);
+    }
   } catch (err) {
     timeout.settled();
     if (downstreamSignal?.aborted) return downstreamAborted();
@@ -3422,6 +3433,7 @@ async function attemptRoute({
     if (served?.ok === false) return served;
     if (served && served.truncated) {
       if (downstreamSignal?.aborted) return downstreamAborted();
+      onRetry('stream_truncated');
       if (served.buffered || isBackground) {
         return await recoverTruncatedBuffered({ res, body, route, opts, log, requestedModel: servingModel, writeEvent, signal: downstreamSignal });
       }
@@ -3706,7 +3718,7 @@ function createServeSseKeepalive({ res, graceMs, intervalMs, signal }) {
   };
 }
 
-async function handleServeLane({ res, body, route, provider, opts, log, requestedModel, writeEvent, isBackground = false, signal = null }) {
+async function handleServeLane({ res, body, route, provider, opts, log, requestedModel, writeEvent, isBackground = false, signal = null, onRetry = () => {} }) {
   const chatImpl = typeof opts.chatImpl === 'function' ? opts.chatImpl : serveChat;
   const { fetchImpl } = opts;
   const wantsStream = body.stream === true;
@@ -3952,6 +3964,7 @@ async function handleServeLane({ res, body, route, provider, opts, log, requeste
           /* best effort */
         }
       }
+      onRetry('serve_restarted');
       answer = await attemptServe();
     }
     if (signal?.aborted) return { ok: false, downstreamAborted: true };
@@ -4855,6 +4868,7 @@ async function handleMessages(req, res, opts, log) {
     log(`[openbridge] route: ${current.provider} -> ${current.modelId}`);
 
     const attemptStart = Date.now();
+    const attemptTrace = req.openbridgeTrace?.attempt(current);
     let outcome;
     if (
       typeof provider.invoke === 'function' ||
@@ -4875,6 +4889,7 @@ async function handleMessages(req, res, opts, log) {
         res,
         signal: downstreamSignal,
         log,
+        onRetry: attemptTrace?.retry,
       });
       outcome = uRes.aborted
         ? { downstreamAborted: true }
@@ -4905,8 +4920,10 @@ async function handleMessages(req, res, opts, log) {
         sessionId,
         beforeResponse: persistSuccessfulRoute,
         downstreamSignal,
+        onRetry: attemptTrace?.retry,
       });
     }
+    attemptTrace?.done(outcome);
     // The client is gone: never fail over, retry, or record a provider
     // failure for a disconnect that was not the upstream's fault.
     if (outcome?.downstreamAborted) return;
@@ -4975,6 +4992,7 @@ async function handleMessages(req, res, opts, log) {
     });
     if (!next) break;
     failoverReason = `${current.provider}:${lastOutcome.status || (modelMissing ? 404 : 401)}`;
+    req.openbridgeTrace?.failover(current, next, modelMissing ? 'model_missing' : 'credentials_rejected');
     failedOver = true;
     current = next;
   }
@@ -5022,8 +5040,9 @@ function shutdown(server, sockets) {
  *
  * opts: { baseUrl, token, model, haikuModel, chatPath='/chat/completions',
  *         allowNativeAnthropic=false, fetchImpl=fetch, logger=null,
- *         models=[...catalog for /v1/models discovery], warn=null, authScheme }
- * Resolves to { server, port, close }.
+ *         models=[...catalog for /v1/models discovery], warn=null, authScheme,
+ *         onRequestTrace=null (called with one sanitized entry per request) }
+ * Resolves to { server, port, setQuiet, close }.
  */
 export function startProxy(opts) {
   const {
@@ -5035,12 +5054,18 @@ export function startProxy(opts) {
     fetchImpl = fetch,
     logger = null,
     warn = null,
+    onRequestTrace = null,
     authScheme = 'bearer',
     providerLabel = 'upstream',
   } = opts || {};
-  // Redact in one place: messages quote upstream errors, URLs and serve stderr.
-  const log = logger ? (message) => logger(redactSecrets(message)) : () => {};
-  const writeWarn = warn ? (message) => warn(redactSecrets(message)) : () => {};
+  // Everything the proxy says goes through these two, so quiet mode and
+  // redaction (messages quote upstream errors, URLs and serve stderr) live here.
+  const quietState = { on: false };
+  const say = (sink) => (message) => {
+    if (sink && !quietState.on) sink(redactSecrets(message));
+  };
+  const log = say(logger);
+  const writeWarn = say(warn);
 
   // Provider registry: either an explicit Map/array of provider connections or
   // the legacy single-upstream opts (baseUrl/token/model).
@@ -5132,7 +5157,6 @@ export function startProxy(opts) {
   // while Claude Code's TUI owns the terminal (setQuiet(true) at spawn time):
   // a background auth failure must fail over silently instead of corrupting
   // the input bar.
-  const quietState = { on: false };
   const warnedProviders = new Set();
   const warnAuthOnce = (pid) => {
     if (quietState.on) return;
@@ -5147,7 +5171,7 @@ export function startProxy(opts) {
   };
   let warnedAutoMode = false;
   const warnAutoModeOnce = ({ providerId, modelId, lane }) => {
-    if (warnedAutoMode) return;
+    if (quietState.on || warnedAutoMode) return;
     warnedAutoMode = true;
     const target = servedModelId(providerId, modelId);
     const msg =
@@ -5155,12 +5179,13 @@ export function startProxy(opts) {
       'Use `shift+tab` (accept edits) / `--permission-mode acceptEdits`, or switch to a Claude model on a native Anthropic provider. ' +
       'Non-Claude launches default to acceptEdits; mid-session /model switches to non-native routes cannot use Auto Mode.';
     log(msg);
-    if (!quietState.on) writeWarn(msg);
+    writeWarn(msg);
   };
 
   const loggedServeEffort = new Set();
   const warnedServeEffort = new Set();
   const warnServeEffortOnce = ({ provider, modelId }, isBackground) => {
+    if (quietState.on) return;
     const key = JSON.stringify([provider, modelId]);
     const msg = `[openbridge] opencode serve could not apply all requested reasoning settings for ${servedModelId(provider, modelId)}. ` +
       'Check output_config.effort and thinking against the available model variants.';
@@ -5168,7 +5193,7 @@ export function startProxy(opts) {
       loggedServeEffort.add(key);
       log(msg);
     }
-    if (!isBackground && !quietState.on && !warnedServeEffort.has(key)) {
+    if (!isBackground && !warnedServeEffort.has(key)) {
       warnedServeEffort.add(key);
       writeWarn(msg);
     }
@@ -5412,11 +5437,21 @@ export function startProxy(opts) {
     contextEnv: opts?.contextEnv,
   };
 
+  const emitTrace = async (entry) => {
+    try {
+      await onRequestTrace(entry);
+    } catch (err) {
+      log(`[openbridge] request trace failed: ${err?.message || err}`);
+    }
+  };
   const server = http.createServer((req, res) => {
-    handleRequest(req, res, sharedOpts, log).catch((err) => {
-      log(`[openbridge] request handler error: ${err.stack || err.message}`);
-      sendAnthropicError(res, 500, 'api_error', `OpenBridge proxy error: ${err.message}`);
-    });
+    if (onRequestTrace) req.openbridgeTrace = startRequestTrace({ req, res, emit: emitTrace });
+    handleRequest(req, res, sharedOpts, log)
+      .catch((err) => {
+        log(`[openbridge] request handler error: ${err.stack || err.message}`);
+        sendAnthropicError(res, 500, 'api_error', `OpenBridge proxy error: ${err.message}`);
+      })
+      .finally(() => req.openbridgeTrace?.finish());
   });
   server.on('clientError', (err, socket) => {
     log(`[openbridge] client error: ${err.message}`);
@@ -5443,8 +5478,9 @@ export function startProxy(opts) {
         providers,
         contextTracker,
         /**
-         * Silence proxy-owned stderr output. bin/cli.js calls setQuiet(true)
-         * once an interactive claude TUI owns the terminal.
+         * Silence `logger` and `warn`. bin/cli.js calls setQuiet(true) once an
+         * interactive claude TUI owns the terminal. `onRequestTrace` still runs:
+         * it is a separate opt-in and never writes to the terminal itself.
          */
         setQuiet(flag) {
           quietState.on = Boolean(flag);
