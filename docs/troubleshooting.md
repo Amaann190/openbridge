@@ -194,6 +194,13 @@ silently enables `bypassPermissions`.
 
 Explicit opt-in options:
 
+- Project config: create `openbridge.json` or `.openbridge.json` in the project
+  directory (or any parent up to the nearest `.git` root):
+  `{ "permissionMode": "bypassPermissions", "allowedTools": ["Bash(npm test:*)"] }`
+  for full autonomous edits + commands without prompting, or `"manual"` for
+  standard per-action approval. Precedence is Claude args > OpenBridge flags >
+  environment variables > project config > built-in safe default; `allowedTools`
+  rules are merged.
 - `--allow-tool '<rule>'` (repeatable) or `OPENBRIDGE_ALLOWED_TOOLS` (comma/newline/JSON)
   adds Claude Code permission allow rules (for example `Bash(npm test:*)`).
 - `--permission-mode <auto-safe|acceptEdits|default|manual|plan|auto|dontAsk|bypassPermissions>`

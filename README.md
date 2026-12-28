@@ -592,8 +592,21 @@ provided.
   keep their normal permission behavior and the user's own
   `~/.claude/settings.json` (including hooks and allow/deny rules) is never
   modified. Explicit opt-in is available with `--permission-mode <mode>`
-  (or `OPENBRIDGE_PERMISSION_MODE`) and `--allow-tool <rule>` (or
-  `OPENBRIDGE_ALLOWED_TOOLS`); `bypassPermissions` / Claude's
+  (or `OPENBRIDGE_PERMISSION_MODE`), `--allow-tool <rule>` (or
+  `OPENBRIDGE_ALLOWED_TOOLS`), or a project-level `openbridge.json` /
+  `.openbridge.json` file (in the project directory or nearest parent up to the
+  `.git` root):
+
+  ```json
+  {
+    "permissionMode": "bypassPermissions",
+    "allowedTools": ["Bash(npm test:*)"]
+  }
+  ```
+
+  Precedence is Claude args > OpenBridge flags > environment variables >
+  project config > built-in safe default; `allowedTools` rules are merged.
+  `bypassPermissions` / Claude's
   `--dangerously-skip-permissions` are honored only when you ask for them and
   never enabled silently. The auto-safe hook also prompts for inline code
   execution (`node -e`, `python -c`), broad/workspace-root deletes, and
