@@ -234,6 +234,26 @@ mid-conversation without restarting.
   in-session `/resume` uses a background daemon that cannot reach the local
   proxy, so it will not restore the model.
 
+### Find models by capability
+
+```bash
+openbridge --list --search flash --min-context 200000 --vision
+openbridge --list --favorites --tools --reasoning
+```
+
+Search matches the served id, model name or provider without regard to case.
+Combine filters to require every condition. The list shows reported token
+limits and supported capabilities. Unknown values do not match a capability
+filter. These filters only narrow the listing and never change the launch route.
+
+The same search is available at
+`GET /v1/models?q=flash&min_context=200000&vision=true`. Use `supports_tools`,
+`vision` and `reasoning` with `true` or `false` to require a known value.
+`min_context` is a positive integer token count. Filters apply before paging.
+Rows can include `context_window`, `max_output_tokens`, `modalities`, `tools`,
+`vision`, `reasoning` and provider pricing. Pricing uses the source's units.
+A model explicitly excluded from routing stays out of this list.
+
 ### Favorite models
 
 Pin frequently used models in `state.json` and manage them from the CLI:
@@ -569,7 +589,7 @@ provided.
 
 ## Local API
 
-- **`GET /v1/models`** returns the Anthropic-shaped model catalog (`data`, `has_more`, `first_id`, `last_id`, `next_cursor`). It accepts `limit` (integer `1`–`1000`, default `1000`), `after_id` and `before_id` cursors (mutually exclusive), `search`/`q`/`query` substring matching, `provider`, `free=true|false`, `favorite=true|false`, `lifecycle=active|deprecated|retired`, and `capability=chat|text`. Each model includes `is_favorite` (boolean). Invalid values return `400 invalid_request_error`; unknown cursors also return `400`. `next_cursor` is the id to pass as `after_id` (or `before_id` when paging backwards) for the next page. Model metadata has no reliable creation timestamp, so `created_at` is omitted unless a provider supplies one; OpenBridge does not fabricate a constant date. When normalized served ids collide, OpenBridge keeps the explicit/default or canonical raw route, drops the shadowed duplicate, and warns.
+- **`GET /v1/models`** returns the Anthropic-shaped model catalog (`data`, `has_more`, `first_id`, `last_id`, `next_cursor`). It accepts `limit` (integer `1`–`1000`, default `1000`), `after_id` and `before_id` cursors (mutually exclusive), `search`/`q`/`query` substring matching, `provider`, `free=true|false`, `favorite=true|false`, `lifecycle=active|deprecated|retired`, and `capability=chat|text|vision|tools|reasoning` (comma-separated alternatives). See [capability filters](#find-models-by-capability) for combined requirements. Each model includes `is_favorite` (boolean). Invalid values return `400 invalid_request_error`; unknown cursors also return `400`. `next_cursor` is the id to pass as `after_id` (or `before_id` when paging backwards) for the next page. Model metadata has no reliable creation timestamp, so `created_at` is omitted unless a provider supplies one; OpenBridge does not fabricate a constant date. When normalized served ids collide, OpenBridge keeps the explicit/default or canonical raw route, drops the shadowed duplicate, and warns.
 - **Anthropic-native passthrough** preserves safe upstream response metadata (`request-id`, `x-request-id`, `retry-after`, `anthropic-ratelimit-*`, `x-ratelimit-*`, and equivalents) while stripping hop-by-hop headers. It forwards the client's `anthropic-*` and `x-claude-code-*` request headers (beta capabilities, compaction markers, `safeguards`) and the request body fields unchanged; credential headers stay OpenBridge's own. Transparent OpenAI translation preserves Anthropic-style `msg_` ids without double-prefixing.
 
 ## Claude Code gateway protocol: Auto Mode and context windows
