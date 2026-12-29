@@ -234,6 +234,26 @@ mid-conversation without restarting.
   in-session `/resume` uses a background daemon that cannot reach the local
   proxy, so it will not restore the model.
 
+### Find models by capability
+
+```bash
+openbridge --list --search flash --min-context 200000 --vision
+openbridge --list --favorites --tools --reasoning
+```
+
+Search matches the served id, model name or provider without regard to case.
+Combine filters to require every condition. The list shows reported token
+limits and supported capabilities. Unknown values do not match a capability
+filter. These filters only narrow the listing and never change the launch route.
+
+The same search is available at
+`GET /v1/models?q=flash&min_context=200000&vision=true`. Use `supports_tools`,
+`vision` and `reasoning` with `true` or `false` to require a known value.
+`min_context` is a positive integer token count. Filters apply before paging.
+Rows can include `context_window`, `max_output_tokens`, `modalities`, `tools`,
+`vision`, `reasoning` and provider pricing. Pricing uses the source's units.
+A model explicitly excluded from routing stays out of this list.
+
 ### Favorite models
 
 Pin frequently used models in `state.json` and manage them from the CLI:
@@ -505,9 +525,13 @@ How the `claude-cli`, `codex` and `agy` sources behave:
 Check the routes on your machine with your own accounts (uses a little quota):
 
 ```bash
+node scripts/live-matrix.mjs --help              # show options without a live run
 node scripts/live-matrix.mjs                     # every client and source
 node scripts/live-matrix.mjs claude,agy codex    # only these clients and sources
 ```
+
+Use `--parallel=N` to limit simultaneous routes. N must be a positive integer
+and defaults to 3. The script rejects unknown options before launching clients.
 
 ## Environment variables
 
@@ -568,7 +592,7 @@ provided.
 
 ## Local API
 
-- **`GET /v1/models`** returns the Anthropic-shaped model catalog (`data`, `has_more`, `first_id`, `last_id`, `next_cursor`). It accepts `limit` (integer `1`–`1000`, default `1000`), `after_id` and `before_id` cursors (mutually exclusive), `search`/`q`/`query` substring matching, `provider`, `free=true|false`, `favorite=true|false`, `lifecycle=active|deprecated|retired`, and `capability=chat|text`. Each model includes `is_favorite` (boolean). Invalid values return `400 invalid_request_error`; unknown cursors also return `400`. `next_cursor` is the id to pass as `after_id` (or `before_id` when paging backwards) for the next page. Model metadata has no reliable creation timestamp, so `created_at` is omitted unless a provider supplies one; OpenBridge does not fabricate a constant date. When normalized served ids collide, OpenBridge keeps the explicit/default or canonical raw route, drops the shadowed duplicate, and warns.
+- **`GET /v1/models`** returns the Anthropic-shaped model catalog (`data`, `has_more`, `first_id`, `last_id`, `next_cursor`). It accepts `limit` (integer `1`–`1000`, default `1000`), `after_id` and `before_id` cursors (mutually exclusive), `search`/`q`/`query` substring matching, `provider`, `free=true|false`, `favorite=true|false`, `lifecycle=active|deprecated|retired`, and `capability=chat|text|vision|tools|reasoning` (comma-separated alternatives). See [capability filters](#find-models-by-capability) for combined requirements. Each model includes `is_favorite` (boolean). Invalid values return `400 invalid_request_error`; unknown cursors also return `400`. `next_cursor` is the id to pass as `after_id` (or `before_id` when paging backwards) for the next page. Model metadata has no reliable creation timestamp, so `created_at` is omitted unless a provider supplies one; OpenBridge does not fabricate a constant date. When normalized served ids collide, OpenBridge keeps the explicit/default or canonical raw route, drops the shadowed duplicate, and warns.
 - **Anthropic-native passthrough** preserves safe upstream response metadata (`request-id`, `x-request-id`, `retry-after`, `anthropic-ratelimit-*`, `x-ratelimit-*`, and equivalents) while stripping hop-by-hop headers. It forwards the client's `anthropic-*` and `x-claude-code-*` request headers (beta capabilities, compaction markers, `safeguards`) and the request body fields unchanged; credential headers stay OpenBridge's own. Transparent OpenAI translation preserves Anthropic-style `msg_` ids without double-prefixing.
 
 ## Claude Code gateway protocol: Auto Mode and context windows
@@ -812,7 +836,7 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/liluollk" title="liluollk (15 contributions)"><img src="assets/contributors/liluollk.svg" width="64" height="64" alt="liluollk"></a>
   <a href="https://github.com/zt90nqm" title="zt90nqm (14 contributions)"><img src="assets/contributors/zt90nqm.svg" width="64" height="64" alt="zt90nqm"></a>
   <a href="https://github.com/jay23606" title="jay23606 (13 contributions)"><img src="assets/contributors/jay23606.svg" width="64" height="64" alt="jay23606"></a>
-  <a href="https://github.com/guobingke" title="guobingke (10 contributions)"><img src="assets/contributors/guobingke.svg" width="64" height="64" alt="guobingke"></a>
+  <a href="https://github.com/guobingke" title="guobingke (11 contributions)"><img src="assets/contributors/guobingke.svg" width="64" height="64" alt="guobingke"></a>
   <a href="https://github.com/mikemikimike" title="mikemikimike (9 contributions)"><img src="assets/contributors/mikemikimike.svg" width="64" height="64" alt="mikemikimike"></a>
   <a href="https://github.com/SANTHAN-KUMAR" title="SANTHAN-KUMAR (9 contributions)"><img src="assets/contributors/SANTHAN-KUMAR.svg" width="64" height="64" alt="SANTHAN-KUMAR"></a>
   <a href="https://github.com/Krish260653" title="Krish260653 (8 contributions)"><img src="assets/contributors/Krish260653.svg" width="64" height="64" alt="Krish260653"></a>
@@ -821,7 +845,7 @@ Thanks to everyone who has contributed to **OpenBridge**!
   <a href="https://github.com/musaaak" title="musaaak (5 contributions)"><img src="assets/contributors/musaaak.svg" width="64" height="64" alt="musaaak"></a>
   <a href="https://github.com/BalderSKY" title="BalderSKY (4 contributions)"><img src="assets/contributors/BalderSKY.svg" width="64" height="64" alt="BalderSKY"></a>
   <a href="https://github.com/Dani-Google" title="Dani-Google (4 contributions)"><img src="assets/contributors/Dani-Google.svg" width="64" height="64" alt="Dani-Google"></a>
-  <a href="https://github.com/EvenFuzzball70" title="EvenFuzzball70 (3 contributions)"><img src="assets/contributors/EvenFuzzball70.svg" width="64" height="64" alt="EvenFuzzball70"></a>
+  <a href="https://github.com/EvenFuzzball70" title="EvenFuzzball70 (4 contributions)"><img src="assets/contributors/EvenFuzzball70.svg" width="64" height="64" alt="EvenFuzzball70"></a>
   <a href="https://github.com/Amaann190" title="Amaann190 (2 contributions)"><img src="assets/contributors/Amaann190.svg" width="64" height="64" alt="Amaann190"></a>
   <a href="https://github.com/kanalia7355" title="kanalia7355 (2 contributions)"><img src="assets/contributors/kanalia7355.svg" width="64" height="64" alt="kanalia7355"></a>
   <a href="https://github.com/mlscpqyz" title="mlscpqyz (2 contributions)"><img src="assets/contributors/mlscpqyz.svg" width="64" height="64" alt="mlscpqyz"></a>

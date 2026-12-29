@@ -80,6 +80,14 @@ and no API keys are copied or rewritten.
    back rather than using a partial catalog. Child stderr diagnostics keep
    the last 4096 characters. While waiting for `opencode serve`, each pipe
    retains only a 4096-character window plus the readiness values.
+   Catalog discovery normalizes tool, reasoning and image support, modalities,
+   pricing and output limits in `src/model-capabilities.js`. Each known live
+   field wins over cache and then config, including an explicit false. Context
+   overrides retain their existing priority. The CLI supplies membership when
+   available, so a partial provider config cannot hide a cached tool veto.
+   Missing tool metadata stays routable but does not match an explicit filter.
+   The CLI and HTTP list share the same predicate after alias and variant
+   resolution and before applying the display limit or cursor.
 4. **Resolve launch routes.** `--model` / `-m` and `--haiku-model` each take
    precedence over their respective environment variables. Each explicit
    choice, including an alias, must resolve to a routable chat model in the
@@ -633,6 +641,9 @@ client ──► ingress route ──► canonical request ──► backend ─
   include all three, even when a CLI reports usage only at the end of a stream.
   In non-streaming Responses output, adjacent text blocks share a message.
   A reasoning summary or tool call ends that message so items stay in order.
+  In streaming Responses output, Chat `length` and Gemini `MAX_TOKENS` produce
+  `response.incomplete` with reason `max_output_tokens`. Gemini `SAFETY` maps
+  to the same event with reason `content_filter`.
   For Gemini function responses without IDs, the adapter matches unused calls
   from the latest model turn by function name, in call order. Within a response turn, each
   explicit ID takes precedence so parallel calls stay distinct across protocols.

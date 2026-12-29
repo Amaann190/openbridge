@@ -56,6 +56,7 @@ import { createModelContextResolver } from '../src/context-resolver.js';
 import { discoverUniversalBackends } from '../src/backends/index.js';
 import { resolveClientAdapter, runClientHarness } from '../src/clients/index.js';
 import { generateTabToken, isOwnWindowLaunchEnabled, overrideConflictWarning, tabIdForToken } from '../src/context.js';
+import { matchesModel } from '../src/model-capabilities.js';
 import { buildModelCatalog, servedModelId, startProxy } from '../src/proxy.js';
 import { redactSecrets, redactUrl } from '../src/redact.js';
 import { createRequestLogWriter } from '../src/request-trace.js';
@@ -128,6 +129,11 @@ FLAGS (must come before the "claude" subcommand)
                           xhigh, max. Models with a lower limit get their highest level
   --list                  List the active provider's chat-capable models, then exit
   --favorites             With --list, show only favorite/pinned models
+  --search <text>         With --list, match a model name, id, or provider
+  --min-context <tokens>  With --list, require at least this many context tokens
+  --tools                 With --list, require tool calling
+  --vision                With --list, require image input
+  --reasoning             With --list, require reasoning support
   --refresh               Refresh the catalog via "opencode models --refresh"
                           (falls back cleanly when OpenCode lacks the flag)
   --verbose               Log proxy translation + model routing to stderr
@@ -306,6 +312,23 @@ export function parseCli(argv) {
       else claudeArgs.push(...rest);
       break;
     }
+    if (['--tools', '--vision', '--reasoning'].includes(a)) {
+      flags[a.slice(2)] = true;
+      continue;
+    }
+    if (/^--(search|min-context)(=|$)/.test(a)) {
+      const [name] = a.split('=');
+      const value = (a.includes('=') ? a.slice(name.length + 1) : argv[++i])?.trim();
+      if (!value || value.startsWith('-')) needValue(name);
+      if (name === '--search') flags.search = value.toLowerCase();
+      else {
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+          throw usageError('--min-context requires a positive integer');
+        }
+        flags.minContext = Number(value);
+      }
+      continue;
+    }
     if (a === '--list') { flags.list = true; continue; }
     if (a === '--favorites') { flags.favorites = true; continue; }
     if (a === '--refresh') { flags.refresh = true; continue; }
@@ -337,6 +360,9 @@ export function parseCli(argv) {
       throw usageError(`Unknown openbridge flag: ${a}\n\n${HELP}`);
     }
     throw usageError(`Unknown command: ${a}\n\nDid you mean "openbridge claude" (or --claude)?\n\n${HELP}`);
+  }
+  if (!flags.list && !flags.help && (flags.search || flags.minContext || flags.tools || flags.vision || flags.reasoning)) {
+    throw usageError('Model filters require --list');
   }
   if (flags.version && flags.list) throw usageError('Cannot combine --version with --list');
   if (flags.permissionMode && !normalizeClaudePermissionMode(flags.permissionMode)) {
@@ -905,9 +931,17 @@ async function doList(flags, { env = process.env, homedir = resolveHomedir(env) 
   } else {
     lines.push('Default route: (none resolved) — pass --model <provider>/<model> or connect a provider');
   }
-  const listed = flags.favorites ? catalog.entries.filter((e) => e.isFavorite) : catalog.entries;
+  const listed = catalog.entries.filter((e) => (!flags.favorites || e.isFavorite) && matchesModel(e, flags));
   lines.push('', `Models (${listed.length} ${flags.favorites ? 'favorite' : 'chat-capable'} across providers):`);
-  for (const m of listed.slice(0, 40)) lines.push(`  ${m.id}${m.name && m.name !== m.modelId ? ` — ${m.name}` : ''}${m.isFavorite ? ' [favorite]' : ''}`);
+  for (const m of listed.slice(0, 40)) {
+    const tags = [
+      m.contextTokens && `${m.contextTokens} context`,
+      m.outputTokens && `${m.outputTokens} output`,
+      ...['tools', 'vision', 'reasoning'].filter((key) => m[key] === true),
+    ].filter(Boolean);
+    const summary = tags.length ? ` [${tags.join(', ')}]` : '';
+    lines.push(`  ${m.id}${m.name && m.name !== m.modelId ? ` — ${m.name}` : ''}${summary}${m.isFavorite ? ' [favorite]' : ''}`);
+  }
   if (listed.length > 40) lines.push(`  … and ${listed.length - 40} more`);
 
   process.stdout.write(`${lines.join('\n')}\n`);

@@ -78,6 +78,14 @@ unknown, disconnected, or disabled in OpenCode, the command exits with status
 1 and prints the connected provider IDs to stderr. Run `openbridge --list`
 without the filter to see the full catalog.
 
+## A capability filter returns no matches
+
+Try `openbridge --list --search <name>` without the capability filters. A
+provider may omit capability or context metadata even if the model supports
+the feature. An unknown value matches neither true nor false. Check the
+provider metadata and any cached or configured `tool_call: false` if an id
+appears in `opencode models` but is missing from the routable catalog.
+
 ## Cannot resolve a model override
 
 OpenBridge exits with status 1 if an explicit primary or Haiku model is

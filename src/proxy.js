@@ -31,7 +31,8 @@ import {
 import { createServeToolBridge } from './serve-tool-bridge.js';
 import { redactErrorText, redactSecrets, redactUrl } from './redact.js';
 import { startRequestTrace } from './request-trace.js';
-import { isContextGuardEnabled, parseScopedPath, resolveContextReserve } from './context.js';
+import { matchesModel, modelCapabilities } from './model-capabilities.js';
+import { extractContextTokens, isContextGuardEnabled, parseScopedPath, resolveContextReserve } from './context.js';
 import { resolveModelContextInfoFromModels } from './context-resolver.js';
 import { createContextTracker } from './context-tracker.js';
 import { constantTimeEqual, isJsonContentType, isLoopbackHostHeader } from './request-guards.js';
@@ -150,8 +151,7 @@ export function buildModelCatalog(models, { defaultRoute = null, favorites = nul
       : typeof m.created_at === 'string' && m.created_at.trim()
         ? m.created_at.trim()
         : null;
-    const contextNumber = Number(m.context ?? m.context_window ?? m.max_input_tokens ?? m.limit?.context);
-    const contextTokens = Number.isFinite(contextNumber) && contextNumber > 0 ? Math.floor(contextNumber) : null;
+    const contextTokens = extractContextTokens(m);
     picked.push({
       provider,
       modelId,
@@ -160,6 +160,7 @@ export function buildModelCatalog(models, { defaultRoute = null, favorites = nul
       isFavorite: favSet.has(servedModelId(provider, modelId).toLowerCase()),
       createdAt: createdAtRaw,
       contextTokens,
+      capabilities: modelCapabilities(m),
       variants: !providers || usesServeLane(providers.get(provider), provider)
         ? Object.keys(m.variants || {}).filter((name) => /^[a-zA-Z0-9_.-]+$/.test(name) && m.variants[name]?.disabled !== true)
         : [],
@@ -241,12 +242,16 @@ export function buildModelCatalog(models, { defaultRoute = null, favorites = nul
       if (!alias || aliasMap.has(alias)) continue;
       aliasMap.set(alias, route);
     }
+    const { outputTokens, ...capabilities } = e.capabilities;
     const entry = {
       type: 'model',
+      ...capabilities,
+      free: e.free,
       id: served,
       display_name: `${e.provider} \u00b7 ${e.name}`,
       is_favorite: Boolean(e.isFavorite),
     };
+    if (outputTokens) entry.max_output_tokens = outputTokens;
     if (e.createdAt) entry.created_at = e.createdAt;
     if (e.variants.length) {
       entry.variants = e.variants;
@@ -267,6 +272,7 @@ export function buildModelCatalog(models, { defaultRoute = null, favorites = nul
       isFavorite: Boolean(e.isFavorite),
       createdAt: e.createdAt,
       contextTokens: e.contextTokens,
+      ...e.capabilities,
     };
     entries.push(item);
     for (const variant of e.variants) {
@@ -2207,7 +2213,7 @@ const MODELS_LIST_MAX_LIMIT = 1000;
 // smaller limit and follow has_more/next_cursor.
 const MODELS_LIST_DEFAULT_LIMIT = MODELS_LIST_MAX_LIMIT;
 const MODELS_LIST_LIFECYCLES = new Set(['active', 'deprecated', 'retired']);
-const MODELS_LIST_CAPABILITIES = new Set(['chat', 'text']);
+const MODELS_LIST_CAPABILITIES = new Set(['chat', 'text', 'tools', 'vision', 'reasoning']);
 
 function parseModelsListQuery(url) {
   const sp = url.searchParams;
@@ -2262,7 +2268,7 @@ function parseModelsListQuery(url) {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
     if (!tokens.length || tokens.some((t) => !MODELS_LIST_CAPABILITIES.has(t))) {
-      return fail('capability must be chat or text');
+      return fail('capability must be chat, text, tools, vision, or reasoning');
     }
     capability = new Set(tokens);
   }
@@ -2274,7 +2280,21 @@ function parseModelsListQuery(url) {
     else if (raw === 'false' || raw === '0') favorite = false;
     else return fail('favorite must be true or false');
   }
-  return { limit, afterCursor, beforeCursor, search, provider, free, favorite, lifecycle, capability };
+  const filters = {};
+  if (sp.has('min_context')) {
+    const value = sp.get('min_context').trim();
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+      return fail('min_context must be a positive integer');
+    }
+    filters.minContext = Number(value);
+  }
+  for (const key of ['supports_tools', 'vision', 'reasoning']) {
+    if (!sp.has(key)) continue;
+    const raw = sp.get(key).trim().toLowerCase();
+    if (!['true', '1', 'false', '0'].includes(raw)) return fail(`${key} must be true or false`);
+    filters[key === 'supports_tools' ? 'tools' : key] = raw === 'true' || raw === '1';
+  }
+  return { limit, afterCursor, beforeCursor, search, provider, free, favorite, lifecycle, capability, ...filters };
 }
 
 function catalogEntriesForList(catalog) {
@@ -2288,6 +2308,8 @@ function catalogEntriesForList(catalog) {
       data,
       provider: route.provider || 'unknown',
       modelId: route.modelId || data.id,
+      contextTokens: extractContextTokens(data),
+      ...modelCapabilities(data),
       name: data.display_name || data.id,
       free: /\[free\]$/.test(data.display_name || ''),
       createdAt: data.created_at || null,
@@ -2303,12 +2325,8 @@ function filterCatalogEntries(entries, query) {
     // Every catalog model is active and text/chat-capable; a lifecycle filter
     // without active matches nothing, while active/chat filters keep all rows.
     if (query.lifecycle && !query.lifecycle.has('active')) return false;
-    if (query.capability && !(query.capability.has('chat') || query.capability.has('text'))) return false;
-    if (query.search) {
-      const hay = `${e.id} ${e.name || ''} ${e.provider || ''} ${e.modelId || ''}`.toLowerCase();
-      if (!hay.includes(query.search)) return false;
-    }
-    return true;
+    if (query.capability && ![...query.capability].some((key) => key === 'chat' || key === 'text' || e[key] === true)) return false;
+    return matchesModel(e, query);
   });
 }
 
@@ -2624,13 +2642,19 @@ async function handleRequest(req, res, opts, log) {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/v1/models') {
+    const query = parseModelsListQuery(url);
+    if (query.error) {
+      sendAnthropicError(res, 400, 'invalid_request_error', query.error);
+      return;
+    }
+    const allEntries = catalogEntriesForList(catalog);
+    const filtered = filterCatalogEntries(allEntries, query);
     if (url.searchParams.get('format') === 'openai') {
-      const allEntries = catalogEntriesForList(catalog);
       res.writeHead(200, JSON_HDR);
       res.end(
         JSON.stringify({
           object: 'list',
-          data: allEntries.map((e) => ({
+          data: filtered.map((e) => ({
             id: `${e.provider}/${e.modelId || e.id}${e.variant ? '#' + e.variant : ''}`,
             object: 'model',
             created: Math.floor(Date.now() / 1000),
@@ -2640,13 +2664,6 @@ async function handleRequest(req, res, opts, log) {
       );
       return;
     }
-    const query = parseModelsListQuery(url);
-    if (query.error) {
-      sendAnthropicError(res, 400, 'invalid_request_error', query.error);
-      return;
-    }
-    const allEntries = catalogEntriesForList(catalog);
-    const filtered = filterCatalogEntries(allEntries, query);
     const afterIdx = query.afterCursor ? catalogCursorIndex(filtered, query.afterCursor, catalog) : -1;
     if (query.afterCursor && afterIdx < 0) {
       sendAnthropicError(res, 400, 'invalid_request_error', 'OpenBridge: unknown after_id cursor');
